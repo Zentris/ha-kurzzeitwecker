@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.2 – 18.12.2026
+### Hinzugefügt
+- Lizenz (MIT), vom Marketplace für die Aufnahme verlangt
+- Kategorien im `manifest.json` (`helpers`, `plugs_switches`), damit die Integration
+  im Marketplace und unter „Integration hinzufügen“ richtig einsortiert wird
+### Geändert
+- Keine Änderung an der Funktion. Ein Update von 2.0.1 ist ohne Anpassungen möglich.
+
 ## 2.0.1 – 18.12.2026
 ### Geändert
 - Auf den Marketplace ausgerichtet (Nachfolger von HACS seit HA 2026.11): Metadaten im

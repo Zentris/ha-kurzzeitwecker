@@ -1,6 +1,6 @@
 # Kurzzeitwecker für Steckdosen (Home-Assistant-Integration)
 
-Version: 2.0.1 · Voraussetzung: Home Assistant 2026.12 oder neuer
+Version: 2.0.2 · Voraussetzung: Home Assistant 2026.12 oder neuer
 (getestet mit Core 2026.12.2 und Frontend 20261125.5)
 
 Schaltet eine Steckdose für eine einstellbare Zeit (1 Minute bis 12 Stunden)
@@ -50,7 +50,7 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 **File editor** oder **Samba share**.
 1. Im Ordner `/config` den Ordner `custom_components` anlegen (falls es ihn
    noch nicht gibt), darin den Ordner `kurzzeitwecker`.
-2. Den **Inhalt** von `kurzzeitwecker-2.0.1.zip` in
+2. Den **Inhalt** von `kurzzeitwecker-2.0.2.zip` in
    `/config/custom_components/kurzzeitwecker/` kopieren. Danach muss es
    die Datei `/config/custom_components/kurzzeitwecker/manifest.json` geben.
 3. **Einstellungen › System › Neu starten**
@@ -58,9 +58,9 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 Mit dem Add-on „Terminal & SSH“ geht das auch per Befehl (ZIP vorher nach
 `/config/www` oder `/share` hochladen):
 ```bash
-mkdir -p ~/pakete && unzip kurzzeitwecker-2.0.1.zip -d ~/pakete/kurzzeitwecker-2.0.1
-~/pakete/kurzzeitwecker-2.0.1/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
-~/pakete/kurzzeitwecker-2.0.1/update.sh -d /config/custom_components/kurzzeitwecker
+mkdir -p ~/pakete && unzip kurzzeitwecker-2.0.2.zip -d ~/pakete/kurzzeitwecker-2.0.2
+~/pakete/kurzzeitwecker-2.0.2/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
+~/pakete/kurzzeitwecker-2.0.2/update.sh -d /config/custom_components/kurzzeitwecker
 ha core restart
 ```
 Spätere Updates: `cd /config/custom_components/kurzzeitwecker && ./update.sh -z <neues-zip>`,
@@ -183,5 +183,8 @@ HA neu starten.
   (Metadaten für den Marketplace), `brand/` (Symbol), `translations/de.json`
   und `en.json` (vollständig), `.github/workflows/validate.yml` (hassfest und
   Marketplace-Prüfung bei jedem Push).
-- Version: `version` in `manifest.json` = `VERSION` in `const.py` = Release-Tag.
+- Version: `version` in `manifest.json` = `VERSION` in `const.py`, Release-Tag `v<version>`.
 <!-- ha-marketplace:exclude-end -->
+
+## Lizenz
+MIT, siehe [LICENSE](LICENSE).
