@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Kurzzeitwecker",
+        "description": "Choose how many timers may run at the same time and pick the first outlet. Add more outlets afterwards on the integration page with “Add outlet”.",
+        "data": {
+          "anzahl_wecker": "Number of timers",
+          "steckdose": "First outlet",
+          "name": "Friendly name"
+        },
+        "data_description": {
+          "anzahl_wecker": "How many outlets can run on a timer at the same time (1 to 10).",
+          "steckdose": "The outlet entity. May be left empty.",
+          "name": "Shown in the selection list."
+        }
+      }
+    },
+    "error": {
+      "name_leer": "Please enter a name.",
+      "name_strich": "The name must not start with “–”.",
+      "name_doppelt": "Another outlet already uses this name.",
+      "steckdose_doppelt": "This outlet is already set up."
+    },
+    "abort": {
+      "single_instance_allowed": "Kurzzeitwecker is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Kurzzeitwecker",
+        "data": {
+          "anzahl_wecker": "Number of timers"
+        },
+        "data_description": {
+          "anzahl_wecker": "How many outlets can run on a timer at the same time (1 to 10)."
+        }
+      }
+    },
+    "error": {
+      "wecker_laeuft": "A timer with a higher number is still running. Stop it first."
+    }
+  },
+  "config_subentries": {
+    "steckdose": {
+      "entry_type": "Outlet",
+      "initiate_flow": {
+        "user": "Add outlet"
+      },
+      "step": {
+        "user": {
+          "title": "Add outlet",
+          "data": {
+            "steckdose": "Outlet",
+            "name": "Friendly name"
+          },
+          "data_description": {
+            "steckdose": "The entity to switch.",
+            "name": "Shown in the selection list."
+          }
+        },
+        "reconfigure": {
+          "title": "Change outlet",
+          "data": {
+            "steckdose": "Outlet",
+            "name": "Friendly name"
+          },
+          "data_description": {
+            "steckdose": "The entity to switch.",
+            "name": "Shown in the selection list."
+          }
+        }
+      },
+      "error": {
+        "name_leer": "Please enter a name.",
+        "name_strich": "The name must not start with “–”.",
+        "name_doppelt": "Another outlet already uses this name.",
+        "steckdose_doppelt": "This outlet is already set up."
+      },
+      "abort": {
+        "reconfigure_successful": "Outlet changed."
+      }
+    }
+  },
+  "services": {
+    "starten": {
+      "name": "Start timer",
+      "description": "Turns on a configured outlet for a given time.",
+      "fields": {
+        "steckdose": {
+          "name": "Outlet",
+          "description": "Entity of a configured outlet."
+        },
+        "minuten": {
+          "name": "Minutes",
+          "description": "Duration in minutes (1 to 720)."
+        }
+      }
+    },
+    "beenden": {
+      "name": "Stop timer",
+      "description": "Stops a timer and turns its outlet off.",
+      "fields": {
+        "wecker": {
+          "name": "Timer",
+          "description": "Number of the timer."
+        }
+      }
+    }
+  }
+}

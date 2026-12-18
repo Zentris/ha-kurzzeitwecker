@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kurzzeitwecker einrichten",
+        "description": "Lege fest, wie viele Wecker gleichzeitig laufen dürfen, und wähle die erste Steckdose. Weitere Steckdosen fügst du danach auf der Seite der Integration mit „Steckdose hinzufügen“ hinzu.",
+        "data": {
+          "anzahl_wecker": "Anzahl Wecker",
+          "steckdose": "Erste Steckdose",
+          "name": "Verständlicher Name"
+        },
+        "data_description": {
+          "anzahl_wecker": "So viele Steckdosen können gleichzeitig zeitgesteuert laufen (1 bis 10). Später unter „Konfigurieren“ änderbar.",
+          "steckdose": "Die Entität der Steckdose (z. B. switch.ts011f_steckdose_gelb). Kann leer bleiben.",
+          "name": "So erscheint die Steckdose in der Auswahl, z. B. „Diele Steckdose Gelb“."
+        }
+      }
+    },
+    "error": {
+      "name_leer": "Bitte einen Namen eingeben.",
+      "name_strich": "Der Name darf nicht mit „–“ beginnen.",
+      "name_doppelt": "Diesen Namen hat schon eine andere Steckdose.",
+      "steckdose_doppelt": "Diese Steckdose ist schon eingerichtet."
+    },
+    "abort": {
+      "single_instance_allowed": "Der Kurzzeitwecker ist bereits eingerichtet. Steckdosen fügst du auf der Seite der Integration hinzu."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kurzzeitwecker konfigurieren",
+        "data": {
+          "anzahl_wecker": "Anzahl Wecker"
+        },
+        "data_description": {
+          "anzahl_wecker": "So viele Steckdosen können gleichzeitig zeitgesteuert laufen (1 bis 10)."
+        }
+      }
+    },
+    "error": {
+      "wecker_laeuft": "Ein Wecker mit höherer Nummer läuft noch. Bitte erst beenden."
+    }
+  },
+  "config_subentries": {
+    "steckdose": {
+      "entry_type": "Steckdose",
+      "initiate_flow": {
+        "user": "Steckdose hinzufügen"
+      },
+      "step": {
+        "user": {
+          "title": "Steckdose hinzufügen",
+          "data": {
+            "steckdose": "Steckdose",
+            "name": "Verständlicher Name"
+          },
+          "data_description": {
+            "steckdose": "Die Entität, die geschaltet wird.",
+            "name": "So erscheint die Steckdose in der Auswahl."
+          }
+        },
+        "reconfigure": {
+          "title": "Steckdose ändern",
+          "data": {
+            "steckdose": "Steckdose",
+            "name": "Verständlicher Name"
+          },
+          "data_description": {
+            "steckdose": "Die Entität, die geschaltet wird.",
+            "name": "So erscheint die Steckdose in der Auswahl."
+          }
+        }
+      },
+      "error": {
+        "name_leer": "Bitte einen Namen eingeben.",
+        "name_strich": "Der Name darf nicht mit „–“ beginnen.",
+        "name_doppelt": "Diesen Namen hat schon eine andere Steckdose.",
+        "steckdose_doppelt": "Diese Steckdose ist schon eingerichtet."
+      },
+      "abort": {
+        "reconfigure_successful": "Steckdose wurde geändert."
+      }
+    }
+  },
+  "services": {
+    "starten": {
+      "name": "Wecker starten",
+      "description": "Schaltet eine eingerichtete Steckdose für eine bestimmte Zeit ein.",
+      "fields": {
+        "steckdose": {
+          "name": "Steckdose",
+          "description": "Entität einer eingerichteten Steckdose."
+        },
+        "minuten": {
+          "name": "Minuten",
+          "description": "Dauer in Minuten (1 bis 720)."
+        }
+      }
+    },
+    "beenden": {
+      "name": "Wecker beenden",
+      "description": "Beendet einen Wecker und schaltet seine Steckdose aus.",
+      "fields": {
+        "wecker": {
+          "name": "Wecker",
+          "description": "Nummer des Weckers."
+        }
+      }
+    }
+  }
+}

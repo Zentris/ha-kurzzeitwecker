@@ -1,0 +1,32 @@
+# Dienste des Kurzzeitweckers (Namen/Beschreibungen in translations/*.json)
+starten:
+  fields:
+    steckdose:
+      required: true
+      example: switch.ts011f_steckdose_gelb
+      selector:
+        entity:
+          domain:
+            - switch
+            - light
+            - fan
+            - input_boolean
+    minuten:
+      required: true
+      example: 45
+      selector:
+        number:
+          min: 1
+          max: 720
+          unit_of_measurement: min
+          mode: box
+beenden:
+  fields:
+    wecker:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 10
+          mode: box

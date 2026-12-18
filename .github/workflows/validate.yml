@@ -1,0 +1,19 @@
+# Prüft das Repository bei jedem Push/Pull-Request mit hassfest und der
+# Marketplace-(HACS-)Validierung (Voraussetzung für den Katalog).
+name: Validierung
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+  marketplace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
