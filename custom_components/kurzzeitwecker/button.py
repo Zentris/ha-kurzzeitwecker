@@ -1,4 +1,13 @@
-"""Knöpfe: Starten, ausgewählten Wecker beenden, je Wecker Stoppen."""
+"""Knöpfe je Steckdose.
+
+  button.kzw_<kennung>_start        startet mit der "Eigenen Dauer"
+  button.kzw_<kennung>_stopp        beendet den Wecker, Steckdose aus
+  button.kzw_<kennung>_5_min        Schnellwahl: sofort 5 Minuten
+  button.kzw_<kennung>_10_min       … (Liste unter "Konfigurieren" änderbar)
+
+Läuft der Wecker schon, stellt ein Start- oder Schnellwahl-Knopf ihn auf die
+neue Dauer um (ab jetzt gerechnet).
+"""
 
 from __future__ import annotations
 
@@ -7,7 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import KurzzeitweckerConfigEntry
-from .entity import KurzzeitweckerEntity
+from .entity import SteckdosenEntity
+from .manager import dauer_lesbar
 
 
 async def async_setup_entry(
@@ -16,47 +26,45 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     m = entry.runtime_data
-    entitaeten: list[ButtonEntity] = [StartKnopf(m, entry), BeendenKnopf(m, entry)]
-    entitaeten += [StoppKnopf(m, entry, nr) for nr in range(1, m.anzahl + 1)]
-    async_add_entities(entitaeten)
+    for s in m.steckdosen.values():
+        knoepfe: list[ButtonEntity] = [StartKnopf(m, entry, s), StoppKnopf(m, entry, s)]
+        knoepfe += [SchnellwahlKnopf(m, entry, s, minuten) for minuten in m.schnellwahl]
+        async_add_entities(knoepfe, config_subentry_id=s.sid)
 
 
-class StartKnopf(KurzzeitweckerEntity, ButtonEntity):
-    """Startet einen Wecker mit Auswahl und Dauer aus der Bedienung."""
+class StartKnopf(SteckdosenEntity, ButtonEntity):
+    """Startet den Wecker mit der eingestellten "Eigenen Dauer"."""
 
-    _attr_icon = "mdi:timer-play-outline"
+    _attr_icon = "mdi:play-circle-outline"
 
-    def __init__(self, m, entry) -> None:
-        super().__init__(m, entry, "starten", "Starten", "button")
-
-    async def async_press(self) -> None:
-        await self.manager.async_starten()
-
-
-class BeendenKnopf(KurzzeitweckerEntity, ButtonEntity):
-    """Beendet den in "Laufender Wecker" gewählten Wecker."""
-
-    _attr_icon = "mdi:timer-stop-outline"
-
-    def __init__(self, m, entry) -> None:
-        super().__init__(m, entry, "beenden", "Beenden", "button")
+    def __init__(self, m, entry, s) -> None:
+        super().__init__(m, entry, s, "start", "Start", "button")
 
     async def async_press(self) -> None:
-        await self.manager.async_beenden_auswahl()
+        await self.manager.async_starten(self.sid)
 
 
-class StoppKnopf(KurzzeitweckerEntity, ButtonEntity):
-    """Stoppt genau einen Wecker."""
+class StoppKnopf(SteckdosenEntity, ButtonEntity):
+    """Beendet den Wecker und schaltet die Steckdose aus."""
 
     _attr_icon = "mdi:stop-circle-outline"
 
-    def __init__(self, m, entry, nr: int) -> None:
-        super().__init__(m, entry, f"wecker_{nr}_stoppen", f"Wecker {nr} stoppen", "button")
-        self.nr = nr
-
-    @property
-    def available(self) -> bool:
-        return self.nr in self.manager.wecker
+    def __init__(self, m, entry, s) -> None:
+        super().__init__(m, entry, s, "stopp", "Stopp", "button")
 
     async def async_press(self) -> None:
-        await self.manager.async_beenden(self.nr, "gestoppt")
+        await self.manager.async_stoppen(self.sid)
+
+
+class SchnellwahlKnopf(SteckdosenEntity, ButtonEntity):
+    """Startet sofort mit einer festen Dauer (z. B. 15 Minuten)."""
+
+    _attr_icon = "mdi:timer-outline"
+
+    def __init__(self, m, entry, s, minuten: int) -> None:
+        # Name z. B. "15 min" bzw. "1 h"; ID immer in Minuten: …_60_min
+        super().__init__(m, entry, s, f"{minuten}_min", dauer_lesbar(minuten), "button")
+        self.minuten = minuten
+
+    async def async_press(self) -> None:
+        await self.manager.async_starten(self.sid, self.minuten)

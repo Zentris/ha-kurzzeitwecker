@@ -1,0 +1,15 @@
+# =============================================================================
+#  Kurzzeitwecker – Verlauf (Aktivität/Logbuch)        ab Version 3.0.0
+#  Einfügen: Dashboard › Stift › "+ Karte hinzufügen" › "Manuell".
+#  Entitäten statt Gerät angeben: Ein Gerät allein liefert im Logbuch keine
+#  Zustandsänderungen. Laufzeit/Restzeit erscheinen bewusst nicht (Einheit
+#  "min" -> vom Logbuch ausgeblendet, sonst jede Minute ein Eintrag).
+# =============================================================================
+type: logbook
+title: Kurzzeitwecker – Verlauf
+hours_to_show: 48
+target:
+  entity_id:
+    - sensor.kurzzeitwecker_meldung              # Klartext: läuft … / ist aus (Grund)
+    - sensor.kzw_diele_steckdose_gelb_status     # Bereit / Läuft / Nicht erreichbar
+    - switch.ts011f_steckdose_gelb               # die Steckdose selbst

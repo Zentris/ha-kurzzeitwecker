@@ -1,15 +1,18 @@
 """Kernlogik des Kurzzeitweckers.
 
-Der Manager hält den gesamten Zustand (laufende Wecker, Eingaben der
-Bedienung, letzte Meldung) und speichert ihn in .storage, damit laufende
-Wecker einen Neustart von Home Assistant überstehen. Die Entitäten lesen
-nur aus dem Manager und melden sich als "Zuhörer" an, um bei Änderungen
-neu gezeichnet zu werden.
+Ab 3.0.0 hat jede eingerichtete Steckdose ihren eigenen Wecker. Der Manager
+hält den gesamten Zustand (laufende Wecker, "Eigene Dauer" je Steckdose,
+letzte Meldung) und speichert ihn in .storage, damit laufende Wecker einen
+Neustart von Home Assistant überstehen. Die Entitäten lesen nur aus dem
+Manager und melden sich als "Zuhörer" an, um bei Änderungen neu gezeichnet
+zu werden.
 
 Begriffe:
-  Steckdose  eine schaltbare Entität (meist switch.*) mit verständlichem Namen
-  Wecker     ein Platz ("Slot") 1 … anzahl, der eine Steckdose für eine
-             bestimmte Zeit eingeschaltet hält
+  Steckdose  eine schaltbare Entität (meist switch.*) mit verständlichem
+             Namen; in HA ein Unterpunkt ("Subentry") der Integration und
+             ein eigenes Gerät
+  Wecker     hält "seine" Steckdose für eine bestimmte Zeit eingeschaltet;
+             Schlüssel ist die subentry_id der Steckdose
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import (
     CALLBACK_TYPE,
+    CoreState,
     Event,
     EventStateChangedData,
     HomeAssistant,
@@ -49,31 +53,54 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ANZEIGE_INTERVALL_S,
-    CONF_ANZAHL,
+    CONF_KENNUNG,
+    CONF_MELDEN_BEI,
     CONF_NAME,
+    CONF_NOTIFY_AKTIONEN,
+    CONF_NOTIFY_ENTITAETEN,
+    CONF_SCHNELLWAHL,
     CONF_STECKDOSE,
-    DEFAULT_ANZAHL,
+    DEFAULT_EIGENE_DAUER,
+    DEFAULT_MELDEN_BEI,
+    DEFAULT_SCHNELLWAHL,
     DOMAIN,
+    EVENT_BEENDET,
+    EVENT_GESTARTET,
     HAND_AUS_VERZOEGERUNG_S,
     MAX_MINUTEN,
+    MELDEN_ENDE,
+    MELDEN_START,
     MIN_MINUTEN,
-    OPT_ALLE_BELEGT,
-    OPT_KEIN_WECKER,
-    OPT_KEINE_FREI,
-    OPT_KEINE_STECKDOSE,
     START_VERZOEGERUNG_S,
+    STATUS_BEREIT,
+    STATUS_LAEUFT,
+    STATUS_NICHT_ERREICHBAR,
     STORAGE_VERSION,
     SUBENTRY_STECKDOSE,
 )
 
 _LOGGER = logging.getLogger(__package__)
 
+# Kopfzeile der Benachrichtigungen an notify-Entitäten
+NOTIFY_TITEL = "Kurzzeitwecker"
+
+
+@dataclass
+class Steckdose:
+    """Eine eingerichtete Steckdose (aus einem Unterpunkt der Integration)."""
+
+    sid: str            # subentry_id = Schlüssel des Weckers
+    entity_id: str      # z. B. switch.ts011f_steckdose_gelb
+    name: str           # verständlicher Name, z. B. "Diele Steckdose Gelb"
+    kennung: str        # fester Teil der Entitäts-IDs, z. B. "diele_steckdose_gelb"
+
 
 @dataclass
 class Wecker:
     """Ein laufender Wecker."""
 
-    steckdose: str      # Entitäts-ID
+    steckdose: str      # Entitäts-ID der Steckdose
+    name: str           # Name beim Start (für Meldungen, falls die Steckdose entfernt wird)
     start: datetime     # UTC
     ende: datetime      # UTC
 
@@ -81,6 +108,7 @@ class Wecker:
         """Für den Speicher."""
         return {
             "steckdose": self.steckdose,
+            "name": self.name,
             "start": self.start.isoformat(),
             "ende": self.ende.isoformat(),
         }
@@ -93,106 +121,146 @@ class Wecker:
             ende = dt_util.parse_datetime(daten["ende"])
             if start is None or ende is None:
                 return None
-            return cls(str(daten["steckdose"]), start, ende)
+            steckdose = str(daten["steckdose"])
+            return cls(steckdose, str(daten.get("name") or steckdose), start, ende)
         except (KeyError, TypeError, ValueError):
             return None
 
 
-def dauer_text(sekunden: float) -> str:
-    """Sekunden als "h:mm h", z. B. 3900 -> "1:05 h"."""
-    sek = max(int(sekunden), 0)
-    return f"{sek // 3600}:{(sek % 3600) // 60:02d} h"
+def dauer_lesbar(minuten: float) -> str:
+    """Minuten für Menschen, z. B. 45 -> "45 min", 90 -> "1 h 30 min"."""
+    m = max(int(round(minuten)), 0)
+    stunden, rest = divmod(m, 60)
+    if stunden and rest:
+        return f"{stunden} h {rest} min"
+    if stunden:
+        return f"{stunden} h"
+    return f"{rest} min"
 
 
 class KurzzeitweckerManager:
-    """Verwaltet alle Wecker einer Konfiguration."""
+    """Verwaltet die Wecker aller Steckdosen einer Konfiguration."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        # Anzahl: Optionen haben Vorrang vor den Daten der Ersteinrichtung
-        self.anzahl: int = int(
-            entry.options.get(CONF_ANZAHL, entry.data.get(CONF_ANZAHL, DEFAULT_ANZAHL))
+        opt = entry.options
+        # Optionen ("Konfigurieren")
+        self.schnellwahl: list[int] = sorted(
+            {int(x) for x in opt.get(CONF_SCHNELLWAHL, DEFAULT_SCHNELLWAHL)}
         )
-        # Mapping Entität -> verständlicher Name (aus den Unterpunkten "Steckdose")
-        self.steckdosen: dict[str, str] = {
-            sub.data[CONF_STECKDOSE]: sub.data[CONF_NAME]
+        self.melden_bei: list[str] = list(opt.get(CONF_MELDEN_BEI, DEFAULT_MELDEN_BEI))
+        self.notify_aktionen: list[str] = list(opt.get(CONF_NOTIFY_AKTIONEN, []))
+        self.notify_entitaeten: list[str] = list(opt.get(CONF_NOTIFY_ENTITAETEN, []))
+        # Steckdosen aus den Unterpunkten
+        self.steckdosen: dict[str, Steckdose] = {
+            sub.subentry_id: Steckdose(
+                sub.subentry_id,
+                sub.data[CONF_STECKDOSE],
+                sub.data[CONF_NAME],
+                sub.data.get(CONF_KENNUNG) or sub.subentry_id.lower(),
+            )
             for sub in entry.get_subentries_of_type(SUBENTRY_STECKDOSE)
         }
-        self.wecker: dict[int, Wecker] = {}
-        self.stunden: int = 0
-        self.minuten: int = 30
-        self.auswahl: str | None = None          # Name in der Bedienliste
-        self.auswahl_beenden: str | None = None  # Eintrag "Wecker beenden"
+        self.wecker: dict[str, Wecker] = {}
+        self.eigene_dauer: dict[str, int] = {}
         self.meldung: str = "Bereit."
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._zuhoerer: set[Callable[[], None]] = set()
-        self._unsub_ende: dict[int, CALLBACK_TYPE] = {}
-        self._unsub_hand_aus: dict[int, CALLBACK_TYPE] = {}
+        self._unsub_ende: dict[str, CALLBACK_TYPE] = {}
+        self._unsub_hand_aus: dict[str, CALLBACK_TYPE] = {}
         self._unsub_zustand: CALLBACK_TYPE | None = None
         self._unsub_anzeige: CALLBACK_TYPE | None = None
         self._unsub_start: list[CALLBACK_TYPE] = []
 
-    # ------------------------------------------------------------------ Start
+    # ================================================================ Laden
     async def async_laden(self) -> None:
         """Gespeicherten Zustand laden und laufende Wecker fortsetzen."""
         daten = await self._store.async_load() or {}
-        self.stunden = int(daten.get("stunden", self.stunden))
-        self.minuten = int(daten.get("minuten", self.minuten))
-        self.auswahl = daten.get("auswahl")
-        for nr_text, wdaten in (daten.get("wecker") or {}).items():
+        nach_entitaet = {s.entity_id: sid for sid, s in self.steckdosen.items()}
+
+        for schluessel, wdaten in (daten.get("wecker") or {}).items():
             w = Wecker.aus_dict(wdaten)
-            if w is None or not str(nr_text).isdigit():
+            if w is None:
                 _LOGGER.warning("Ungültiger Eintrag im Speicher verworfen: %s", wdaten)
                 continue
-            self.wecker[int(nr_text)] = w
+            sid = str(schluessel)
+            if sid.isdigit():
+                # Speicherformat 2.x: Schlüssel war die Wecker-Nummer
+                sid = nach_entitaet.get(w.steckdose, f"verwaist_{w.steckdose}")
+                _LOGGER.info("Wecker aus Version 2.x übernommen: %s -> %s", w.steckdose, sid)
+            if (s := self.steckdosen.get(sid)) is not None:
+                w.name = s.name          # Umbenennung übernehmen
+            self.wecker[sid] = w
+
+        for sid, minuten in (daten.get("eigene_dauer") or {}).items():
+            if sid in self.steckdosen and MIN_MINUTEN <= int(minuten) <= MAX_MINUTEN:
+                self.eigene_dauer[sid] = int(minuten)
 
         jetzt = dt_util.utcnow()
-        for nr, w in self.wecker.items():
-            if w.ende > jetzt:
-                self._plane_ende(nr)
+        for sid, w in self.wecker.items():
+            if sid in self.steckdosen and w.ende > jetzt:
+                self._plane_ende(sid)
                 _LOGGER.info(
                     "Wecker %s (%s) läuft nach dem Laden weiter bis %s",
-                    nr, w.steckdose, dt_util.as_local(w.ende).strftime("%d.%m.%Y %H:%M:%S"),
+                    w.name, w.steckdose,
+                    dt_util.as_local(w.ende).strftime("%d.%m.%Y %H:%M:%S"),
                 )
         self._verfolge_steckdosen()
         self._anzeige_takt()
 
-        # Nach dem Start von HA (und START_VERZOEGERUNG_S) aufräumen: Wecker,
-        # die abgelaufen sind, beenden; Wecker, deren Steckdose aus ist, freigeben.
-        @callback
-        def _gestartet(_hass: HomeAssistant) -> None:
-            self._unsub_start.append(
-                async_call_later(self.hass, START_VERZOEGERUNG_S, self._aufraeumen)
-            )
+        if self.hass.state is CoreState.running:
+            # Neuladen im laufenden Betrieb (z. B. Steckdose gelöscht):
+            # verwaiste Wecker sofort beenden, alles andere läuft weiter.
+            self.hass.async_create_task(self._verwaiste_beenden())
+        else:
+            # Nach dem Start von HA (und START_VERZOEGERUNG_S) aufräumen.
+            @callback
+            def _gestartet(_hass: HomeAssistant) -> None:
+                self._unsub_start.append(
+                    async_call_later(self.hass, START_VERZOEGERUNG_S, self._aufraeumen)
+                )
 
-        self._unsub_start.append(async_at_started(self.hass, _gestartet))
+            self._unsub_start.append(async_at_started(self.hass, _gestartet))
+
+    async def _verwaiste_beenden(self) -> None:
+        """Wecker, deren Steckdose nicht mehr eingerichtet ist, beenden."""
+        for sid in [s for s in self.wecker if s not in self.steckdosen]:
+            _LOGGER.warning(
+                "Steckdose %s ist nicht mehr eingerichtet, Wecker wird beendet",
+                self.wecker[sid].steckdose,
+            )
+            await self.async_beenden(sid, "Steckdose entfernt")
 
     async def _aufraeumen(self, _jetzt: datetime) -> None:
-        """Prüfung nach dem Start."""
+        """Prüfung nach dem Start von HA."""
+        await self._verwaiste_beenden()
         jetzt = dt_util.utcnow()
-        for nr, w in list(self.wecker.items()):
+        for sid, w in list(self.wecker.items()):
             zustand = self.hass.states.get(w.steckdose)
             if w.ende <= jetzt:
                 _LOGGER.warning(
                     "Wecker %s (%s) ist während des Neustarts abgelaufen und wird beendet",
-                    nr, w.steckdose,
+                    w.name, w.steckdose,
                 )
-                await self.async_beenden(nr, "während Neustart abgelaufen")
+                await self.async_beenden(sid, "während Neustart abgelaufen")
             elif zustand is not None and zustand.state == STATE_OFF:
                 _LOGGER.warning(
                     "Wecker %s (%s): Steckdose ist nach dem Start aus, Wecker wird beendet",
-                    nr, w.steckdose,
+                    w.name, w.steckdose,
                 )
-                await self.async_beenden(nr, "nach Neustart aus", ausschalten=False)
+                await self.async_beenden(sid, "nach Neustart aus", ausschalten=False)
             else:
-                _LOGGER.debug("Wecker %s nach Start in Ordnung (%s)", nr, w.steckdose)
+                _LOGGER.debug("Wecker %s nach Start in Ordnung (%s)", w.name, w.steckdose)
 
     @callback
     def async_entladen(self) -> None:
-        """Alle Zeitgeber und Abos lösen (beim Entladen/Neuladen)."""
+        """Alle Zeitgeber und Abos lösen (beim Entladen/Neuladen).
+
+        Laufende Wecker bleiben im Speicher und laufen nach dem Laden weiter.
+        """
         for unsub in [
             *self._unsub_ende.values(),
             *self._unsub_hand_aus.values(),
@@ -209,7 +277,7 @@ class KurzzeitweckerManager:
             self._unsub_anzeige()
             self._unsub_anzeige = None
 
-    # ------------------------------------------------------------- Zuhörer
+    # ============================================================== Zuhörer
     @callback
     def anmelden(self, rueckruf: Callable[[], None]) -> Callable[[], None]:
         """Entität für Änderungen anmelden; liefert die Abmeldung zurück."""
@@ -221,159 +289,152 @@ class KurzzeitweckerManager:
         for rueckruf in list(self._zuhoerer):
             rueckruf()
 
-    # ------------------------------------------------------------ Abfragen
-    def name_von(self, steckdose: str) -> str:
-        """Verständlicher Name; Ersatz: HA-Name bzw. Entitäts-ID."""
-        if steckdose in self.steckdosen:
-            return self.steckdosen[steckdose]
-        zustand = self.hass.states.get(steckdose)
-        return zustand.name if zustand else steckdose
+    # ============================================================= Abfragen
+    def status(self, sid: str) -> str:
+        """Zustand des Weckers einer Steckdose (siehe STATUS_*)."""
+        if sid in self.wecker:
+            return STATUS_LAEUFT
+        s = self.steckdosen.get(sid)
+        zustand = self.hass.states.get(s.entity_id) if s else None
+        if zustand is None or zustand.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return STATUS_NICHT_ERREICHBAR
+        return STATUS_BEREIT
 
-    def belegte_steckdosen(self) -> set[str]:
-        return {w.steckdose for w in self.wecker.values()}
+    def dauer_von(self, sid: str) -> int:
+        """Eingestellte "Eigene Dauer" einer Steckdose in Minuten."""
+        return self.eigene_dauer.get(sid, DEFAULT_EIGENE_DAUER)
 
-    def freier_wecker(self) -> int | None:
-        """Erster freier Wecker im nutzbaren Bereich 1 … anzahl."""
-        for nr in range(1, self.anzahl + 1):
-            if nr not in self.wecker:
-                return nr
-        return None
+    def sid_von_entitaet(self, entity_id: str) -> str | None:
+        """subentry_id zur Entität einer Steckdose (für die Dienste)."""
+        return next((sid for sid, s in self.steckdosen.items() if s.entity_id == entity_id), None)
 
-    def auswahl_optionen(self) -> list[str]:
-        """Bedienliste: nur Steckdosen, die gerade nicht laufen."""
-        if not self.steckdosen:
-            return [OPT_KEINE_STECKDOSE]
-        if self.freier_wecker() is None:
-            return [OPT_ALLE_BELEGT]
-        belegt = self.belegte_steckdosen()
-        frei = sorted(n for e, n in self.steckdosen.items() if e not in belegt)
-        return frei or [OPT_KEINE_FREI]
-
-    def aktuelle_auswahl(self) -> str:
-        optionen = self.auswahl_optionen()
-        return self.auswahl if self.auswahl in optionen else optionen[0]
-
-    def beenden_optionen(self) -> list[str]:
-        """Liste der laufenden Wecker für "Wecker beenden"."""
-        if not self.wecker:
-            return [OPT_KEIN_WECKER]
-        return [
-            f"Wecker {nr}: {self.name_von(w.steckdose)} (bis {dt_util.as_local(w.ende).strftime('%H:%M')})"
-            for nr, w in sorted(self.wecker.items())
-        ]
-
-    def aktuelle_beenden_auswahl(self) -> str:
-        optionen = self.beenden_optionen()
-        return self.auswahl_beenden if self.auswahl_beenden in optionen else optionen[0]
-
-    # ---------------------------------------------------------- Eingaben
-    async def async_setze_dauer(self, stunden: int | None = None, minuten: int | None = None) -> None:
-        if stunden is not None:
-            self.stunden = stunden
-        if minuten is not None:
-            self.minuten = minuten
+    # ============================================================= Eingaben
+    async def async_setze_dauer(self, sid: str, minuten: int) -> None:
+        """"Eigene Dauer" einer Steckdose setzen (bleibt gespeichert)."""
+        self.eigene_dauer[sid] = minuten
         await self._speichern()
         self._benachrichtigen()
 
-    async def async_waehle(self, option: str) -> None:
-        self.auswahl = option
-        await self._speichern()
-        self._benachrichtigen()
+    # ============================================================== Starten
+    async def async_starten(self, sid: str, minuten: int | None = None) -> None:
+        """Wecker einer Steckdose starten bzw. neu stellen.
 
-    @callback
-    def waehle_beenden(self, option: str) -> None:
-        self.auswahl_beenden = option
-        self._benachrichtigen()
-
-    # ---------------------------------------------------------- Starten
-    async def async_starten(self, steckdose: str | None = None, minuten: int | None = None) -> int:
-        """Wecker starten. Ohne Angaben gelten Bedienliste und Dauer-Eingaben.
-
-        Liefert die Nummer des belegten Weckers. Ungültige Eingaben führen zu
-        einer Meldung und einem ServiceValidationError (erscheint in der
-        Oberfläche als Hinweis).
+        minuten=None: die "Eigene Dauer" der Steckdose. Läuft der Wecker
+        schon, wird er auf die neue Dauer (ab jetzt) umgestellt; der
+        Startzeitpunkt bleibt. Ungültige Eingaben führen zu einer Meldung
+        und einem ServiceValidationError (erscheint in der Oberfläche als
+        Hinweis).
         """
-        if steckdose is None:
-            name = self.aktuelle_auswahl()
-            steckdose = next((e for e, n in self.steckdosen.items() if n == name), None)
-            if steckdose is None:
-                self._abgelehnt("Bitte zuerst eine Steckdose auswählen.", f"Auswahl '{name}'")
-        if steckdose not in self.steckdosen:
-            self._abgelehnt(f"{steckdose} ist keine eingerichtete Steckdose.")
-        name = self.name_von(steckdose)
-        dauer = minuten if minuten is not None else self.stunden * 60 + self.minuten
+        s = self.steckdosen.get(sid)
+        if s is None:
+            self._abgelehnt("Diese Steckdose ist nicht eingerichtet.", sid)
+        dauer = self.dauer_von(sid) if minuten is None else int(minuten)
         if not MIN_MINUTEN <= dauer <= MAX_MINUTEN:
             self._abgelehnt(
                 "Bitte eine Dauer zwischen 1 Minute und 12 Stunden einstellen.",
-                f"Dauer {dauer} min",
+                f"{s.name}: Dauer {dauer} min",
             )
-        if steckdose in self.belegte_steckdosen():
-            self._abgelehnt(f"{name} läuft bereits.")
-        nr = self.freier_wecker()
-        if nr is None:
-            self._abgelehnt(f"Alle {self.anzahl} Wecker sind belegt. Bitte erst einen beenden.")
-        zustand = self.hass.states.get(steckdose)
+        zustand = self.hass.states.get(s.entity_id)
         if zustand is None or zustand.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             self._abgelehnt(
-                f"{name} ist gerade nicht erreichbar.",
-                f"{steckdose} ist {zustand.state if zustand else 'nicht vorhanden'}",
+                f"{s.name} ist gerade nicht erreichbar.",
+                f"{s.entity_id} ist {zustand.state if zustand else 'nicht vorhanden'}",
                 stufe=logging.ERROR,
             )
 
         jetzt = dt_util.utcnow().replace(microsecond=0)
-        w = Wecker(steckdose, jetzt, jetzt + timedelta(minutes=dauer))
-        self.wecker[nr] = w          # zuerst belegen (keine Doppelbelegung)
+        alt = self.wecker.get(sid)
+        neu_gestellt = alt is not None
+        w = Wecker(s.entity_id, s.name, alt.start if alt else jetzt, jetzt + timedelta(minutes=dauer))
+        self.wecker[sid] = w          # zuerst belegen, dann schalten
         await self._speichern()
-        self._plane_ende(nr)
-        self._verfolge_steckdosen()
+        self._plane_ende(sid)
         self._anzeige_takt()
-        ende_text = dt_util.as_local(w.ende).strftime("%d.%m. %H:%M")
-        self.meldung = f"{name} läuft {dauer_text(dauer * 60)}, bis {ende_text} Uhr (Wecker {nr})."
+        bis = dt_util.as_local(w.ende).strftime("%H:%M")
+        if neu_gestellt:
+            self.meldung = f"{s.name} neu gestellt: noch {dauer_lesbar(dauer)}, bis {bis} Uhr."
+            text = f"{s.name} neu gestellt auf {dauer_lesbar(dauer)} (bis {bis} Uhr)"
+        else:
+            self.meldung = f"{s.name} läuft {dauer_lesbar(dauer)}, bis {bis} Uhr."
+            text = f"{s.name} eingeschaltet für {dauer_lesbar(dauer)} (bis {bis} Uhr)"
         _LOGGER.info(
-            "Wecker %s gestartet: %s (%s), Dauer %s, Ende %s",
-            nr, name, steckdose, dauer_text(dauer * 60), ende_text,
+            "Wecker %s %s (%s), Dauer %s, Ende %s",
+            s.name, "neu gestellt" if neu_gestellt else "gestartet",
+            s.entity_id, dauer_lesbar(dauer), dt_util.as_local(w.ende).strftime("%d.%m. %H:%M"),
         )
         self._benachrichtigen()
+        self.hass.bus.async_fire(
+            EVENT_GESTARTET,
+            {
+                "steckdose": s.entity_id,
+                "name": s.name,
+                "minuten": dauer,
+                "start": dt_util.as_local(w.start).isoformat(),
+                "ende": dt_util.as_local(w.ende).isoformat(),
+                "neu_gestellt": neu_gestellt,
+            },
+        )
+        if MELDEN_START in self.melden_bei:
+            self._melden(text)
 
-        try:
-            await self.hass.services.async_call(
-                "homeassistant", SERVICE_TURN_ON, {ATTR_ENTITY_ID: steckdose}, blocking=True
-            )
-        except HomeAssistantError as err:
-            _LOGGER.error("Einschalten von %s fehlgeschlagen: %s", steckdose, err)
-        # Ist die Steckdose nach HAND_AUS_VERZOEGERUNG_S noch aus, wird der
-        # Wecker wieder freigegeben (z. B. Steckdose reagiert nicht).
-        self._pruefe_hand_aus(nr, w.steckdose, "ließ sich nicht einschalten")
-        return nr
+        if not neu_gestellt or (zustand is not None and zustand.state == STATE_OFF):
+            try:
+                await self.hass.services.async_call(
+                    "homeassistant", SERVICE_TURN_ON, {ATTR_ENTITY_ID: s.entity_id}, blocking=True
+                )
+            except HomeAssistantError as err:
+                _LOGGER.error("Einschalten von %s fehlgeschlagen: %s", s.entity_id, err)
+            # Ist die Steckdose nach HAND_AUS_VERZOEGERUNG_S noch aus, wird der
+            # Wecker beendet (z. B. Steckdose reagiert nicht).
+            self._pruefe_hand_aus(sid, "ließ sich nicht einschalten")
+
+    async def async_starten_entitaet(self, entity_id: str, minuten: int) -> None:
+        """Für den Dienst kurzzeitwecker.starten (Steckdose per Entitäts-ID)."""
+        sid = self.sid_von_entitaet(entity_id)
+        if sid is None:
+            self._abgelehnt(f"{entity_id} ist keine eingerichtete Steckdose.")
+        await self.async_starten(sid, minuten)
 
     def _abgelehnt(self, text: str, detail: str = "", stufe: int = logging.WARNING) -> None:
         """Meldung setzen, protokollieren und Fehler für die Oberfläche auslösen."""
         self.meldung = text
-        _LOGGER.log(stufe, "Start abgelehnt: %s%s", text, f" ({detail})" if detail else "")
+        _LOGGER.log(stufe, "Abgelehnt: %s%s", text, f" ({detail})" if detail else "")
         self._benachrichtigen()
         raise ServiceValidationError(text)
 
-    # ---------------------------------------------------------- Beenden
-    async def async_beenden(self, nr: int, grund: str = "gestoppt", ausschalten: bool = True) -> None:
-        """Wecker beenden: Zeitgeber lösen, Slot freigeben, Steckdose aus."""
-        w = self.wecker.pop(nr, None)
-        if (unsub := self._unsub_ende.pop(nr, None)) is not None:
+    # ============================================================== Beenden
+    async def async_beenden(self, sid: str, grund: str = "gestoppt", ausschalten: bool = True) -> None:
+        """Wecker beenden: Zeitgeber lösen, Steckdose ausschalten, melden."""
+        w = self.wecker.pop(sid, None)
+        if (unsub := self._unsub_ende.pop(sid, None)) is not None:
             unsub()
-        if (unsub := self._unsub_hand_aus.pop(nr, None)) is not None:
+        if (unsub := self._unsub_hand_aus.pop(sid, None)) is not None:
             unsub()
         if w is None:
-            _LOGGER.debug("Wecker %s war bereits frei (%s)", nr, grund)
+            _LOGGER.debug("Wecker %s lief nicht (%s)", sid, grund)
             return
         await self._speichern()
-        self._verfolge_steckdosen()
         self._anzeige_takt()
-        name = self.name_von(w.steckdose)
-        self.meldung = f"{name} ist aus ({grund}, {dt_util.now().strftime('%H:%M')} Uhr)."
+        laufzeit_min = (dt_util.utcnow() - w.start).total_seconds() / 60
+        self.meldung = f"{w.name} ist aus ({grund}, {dt_util.now().strftime('%H:%M')} Uhr)."
         _LOGGER.info(
-            "Wecker %s beendet: %s (%s), Grund: %s%s",
-            nr, name, w.steckdose, grund, "" if ausschalten else " (Steckdose nicht geschaltet)",
+            "Wecker %s beendet (%s), Grund: %s, Laufzeit %s%s",
+            w.name, w.steckdose, grund, dauer_lesbar(laufzeit_min),
+            "" if ausschalten else " (Steckdose nicht geschaltet)",
         )
         self._benachrichtigen()
+        self.hass.bus.async_fire(
+            EVENT_BEENDET,
+            {
+                "steckdose": w.steckdose,
+                "name": w.name,
+                "grund": grund,
+                "start": dt_util.as_local(w.start).isoformat(),
+                "laufzeit_minuten": round(laufzeit_min),
+            },
+        )
+        if MELDEN_ENDE in self.melden_bei:
+            self._melden(f"{w.name} ausgeschaltet nach {dauer_lesbar(laufzeit_min)} ({grund})")
         if ausschalten:
             try:
                 await self.hass.services.async_call(
@@ -382,29 +443,69 @@ class KurzzeitweckerManager:
             except HomeAssistantError as err:
                 _LOGGER.error("Ausschalten von %s fehlgeschlagen: %s", w.steckdose, err)
 
-    async def async_beenden_auswahl(self) -> None:
-        """Den in "Wecker beenden" gewählten Wecker beenden."""
-        option = self.aktuelle_beenden_auswahl()
-        if option == OPT_KEIN_WECKER:
-            self.meldung = "Es läuft kein Wecker."
-            self._benachrichtigen()
-            raise ServiceValidationError(self.meldung)
-        nr = int(option.split(":", 1)[0].removeprefix("Wecker ").strip())
-        await self.async_beenden(nr, "gestoppt")
+    async def async_beenden_entitaet(self, entity_id: str) -> None:
+        """Für den Dienst kurzzeitwecker.beenden (Steckdose per Entitäts-ID)."""
+        sid = self.sid_von_entitaet(entity_id)
+        if sid is None:
+            self._abgelehnt(f"{entity_id} ist keine eingerichtete Steckdose.")
+        await self.async_stoppen(sid, "gestoppt (Dienst)")
 
-    # -------------------------------------------------------- Zeitgeber
+    async def async_stoppen(self, sid: str, grund: str = "gestoppt") -> None:
+        """Stopp-Knopf: beendet den Wecker; läuft keiner, gibt es einen Hinweis."""
+        if sid not in self.wecker:
+            name = self.steckdosen[sid].name if sid in self.steckdosen else sid
+            self._abgelehnt(f"Für {name} läuft kein Wecker.", stufe=logging.INFO)
+        await self.async_beenden(sid, grund)
+
+    # ======================================================== Benachrichtigung
     @callback
-    def _plane_ende(self, nr: int) -> None:
-        if (unsub := self._unsub_ende.pop(nr, None)) is not None:
+    def _melden(self, text: str) -> None:
+        """Benachrichtigung im Hintergrund senden (Fehler blockieren nichts)."""
+        if not self.notify_aktionen and not self.notify_entitaeten:
+            return
+        zeile = f"* {dt_util.now().strftime('%d.%m.%y %H:%M')} Kurzzeitwecker: {text}"
+        self.hass.async_create_task(self._senden(zeile), f"{DOMAIN}_melden")
+
+    async def _senden(self, zeile: str) -> None:
+        # 1) Benachrichtigungs-Aktionen, z. B. notify.whatsapp_message_zu_ralf_senden
+        for aktion in self.notify_aktionen:
+            domain, _, dienst = aktion.partition(".")
+            if not self.hass.services.has_service(domain, dienst):
+                _LOGGER.warning("Benachrichtigung: Aktion %s gibt es nicht (mehr)", aktion)
+                continue
+            try:
+                await self.hass.services.async_call(domain, dienst, {"message": zeile}, blocking=True)
+                _LOGGER.debug("Benachrichtigung über %s gesendet: %s", aktion, zeile)
+            except Exception as err:  # noqa: BLE001 – eine Störung darf den Wecker nicht stoppen
+                _LOGGER.error("Benachrichtigung über %s fehlgeschlagen: %s", aktion, err)
+        # 2) notify-Entitäten (neue Art, notify.send_message)
+        if self.notify_entitaeten:
+            try:
+                await self.hass.services.async_call(
+                    "notify",
+                    "send_message",
+                    {ATTR_ENTITY_ID: self.notify_entitaeten, "message": zeile, "title": NOTIFY_TITEL},
+                    blocking=True,
+                )
+                _LOGGER.debug("Benachrichtigung an %s gesendet: %s", self.notify_entitaeten, zeile)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.error(
+                    "Benachrichtigung an %s fehlgeschlagen: %s", self.notify_entitaeten, err
+                )
+
+    # ============================================================ Zeitgeber
+    @callback
+    def _plane_ende(self, sid: str) -> None:
+        if (unsub := self._unsub_ende.pop(sid, None)) is not None:
             unsub()
-        w = self.wecker[nr]
+        w = self.wecker[sid]
 
         async def _abgelaufen(_jetzt: datetime) -> None:
-            self._unsub_ende.pop(nr, None)
-            _LOGGER.debug("Wecker %s abgelaufen", nr)
-            await self.async_beenden(nr, "abgelaufen")
+            self._unsub_ende.pop(sid, None)
+            _LOGGER.debug("Wecker %s abgelaufen", w.name)
+            await self.async_beenden(sid, "abgelaufen")
 
-        self._unsub_ende[nr] = async_track_point_in_utc_time(self.hass, _abgelaufen, w.ende)
+        self._unsub_ende[sid] = async_track_point_in_utc_time(self.hass, _abgelaufen, w.ende)
 
     @callback
     def _anzeige_takt(self) -> None:
@@ -424,53 +525,51 @@ class KurzzeitweckerManager:
 
     @callback
     def _verfolge_steckdosen(self) -> None:
-        """Zustandsänderungen der belegten Steckdosen beobachten (Hand-Aus)."""
+        """Alle Steckdosen beobachten: Status (erreichbar?) und Hand-Aus."""
         if self._unsub_zustand:
             self._unsub_zustand()
             self._unsub_zustand = None
-        belegt = sorted(self.belegte_steckdosen())
-        if belegt:
+        entitaeten = sorted({s.entity_id for s in self.steckdosen.values()})
+        if entitaeten:
             self._unsub_zustand = async_track_state_change_event(
-                self.hass, belegt, self._steckdose_geaendert
+                self.hass, entitaeten, self._steckdose_geaendert
             )
 
     @callback
     def _steckdose_geaendert(self, event: Event[EventStateChangedData]) -> None:
         neu = event.data["new_state"]
         eid = event.data["entity_id"]
-        for nr, w in self.wecker.items():
+        for sid, w in self.wecker.items():
             if w.steckdose != eid:
                 continue
             if neu is not None and neu.state == STATE_OFF:
-                self._pruefe_hand_aus(nr, eid)
-            elif (unsub := self._unsub_hand_aus.pop(nr, None)) is not None:
+                self._pruefe_hand_aus(sid)
+            elif (unsub := self._unsub_hand_aus.pop(sid, None)) is not None:
                 unsub()   # wieder an (oder unbekannt): Prüfung verwerfen
+        self._benachrichtigen()   # Status "nicht erreichbar" aktualisieren
 
     @callback
-    def _pruefe_hand_aus(
-        self, nr: int, steckdose: str, grund: str = "von Hand ausgeschaltet"
-    ) -> None:
+    def _pruefe_hand_aus(self, sid: str, grund: str = "von Hand ausgeschaltet") -> None:
         """Nach HAND_AUS_VERZOEGERUNG_S prüfen, ob die Steckdose noch aus ist."""
-        if (unsub := self._unsub_hand_aus.pop(nr, None)) is not None:
+        if (unsub := self._unsub_hand_aus.pop(sid, None)) is not None:
             unsub()
+        steckdose = self.wecker[sid].steckdose
 
         async def _pruefen(_jetzt: datetime) -> None:
-            self._unsub_hand_aus.pop(nr, None)
-            w = self.wecker.get(nr)
+            self._unsub_hand_aus.pop(sid, None)
+            w = self.wecker.get(sid)
             zustand = self.hass.states.get(steckdose)
-            if w is not None and w.steckdose == steckdose and zustand is not None and zustand.state == STATE_OFF:
-                _LOGGER.info("Steckdose %s von Wecker %s ist aus (%s), Wecker wird beendet", steckdose, nr, grund)
-                await self.async_beenden(nr, grund, ausschalten=False)
+            if w is not None and zustand is not None and zustand.state == STATE_OFF:
+                _LOGGER.info("Steckdose %s ist aus (%s), Wecker wird beendet", steckdose, grund)
+                await self.async_beenden(sid, grund, ausschalten=False)
 
-        self._unsub_hand_aus[nr] = async_call_later(self.hass, HAND_AUS_VERZOEGERUNG_S, _pruefen)
+        self._unsub_hand_aus[sid] = async_call_later(self.hass, HAND_AUS_VERZOEGERUNG_S, _pruefen)
 
-    # ---------------------------------------------------------- Speicher
+    # ============================================================= Speicher
     async def _speichern(self) -> None:
         await self._store.async_save(
             {
-                "stunden": self.stunden,
-                "minuten": self.minuten,
-                "auswahl": self.auswahl,
-                "wecker": {str(nr): w.als_dict() for nr, w in self.wecker.items()},
+                "wecker": {sid: w.als_dict() for sid, w in self.wecker.items()},
+                "eigene_dauer": dict(self.eigene_dauer),
             }
         )

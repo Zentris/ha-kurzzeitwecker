@@ -3,43 +3,56 @@
     "step": {
       "user": {
         "title": "Set up Kurzzeitwecker",
-        "description": "Choose how many timers may run at the same time and pick the first outlet. Add more outlets afterwards on the integration page with “Add outlet”.",
+        "description": "Choose the first outlet. Every outlet gets its own device with its own timer. Add more outlets afterwards on the integration page with “Add outlet”.",
         "data": {
-          "anzahl_wecker": "Number of timers",
           "steckdose": "First outlet",
           "name": "Friendly name"
         },
         "data_description": {
-          "anzahl_wecker": "How many outlets can run on a timer at the same time (1 to 10).",
-          "steckdose": "The outlet entity. May be left empty.",
-          "name": "Shown in the selection list."
+          "steckdose": "The outlet entity (e.g. switch.ts011f_steckdose_gelb). May be left empty.",
+          "name": "Name of the outlet's device, e.g. “Hallway outlet yellow”. Also used for the entity IDs (e.g. sensor.kzw_hallway_outlet_yellow_restzeit)."
         }
       }
     },
     "error": {
       "name_leer": "Please enter a name.",
-      "name_strich": "The name must not start with “–”.",
       "name_doppelt": "Another outlet already uses this name.",
       "steckdose_doppelt": "This outlet is already set up."
     },
     "abort": {
-      "single_instance_allowed": "Kurzzeitwecker is already set up."
+      "single_instance_allowed": "Kurzzeitwecker is already set up. Add outlets on the integration page."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Configure Kurzzeitwecker",
+        "description": "Quick-start times apply to all outlets. Notifications go to all selected recipients.",
         "data": {
-          "anzahl_wecker": "Number of timers"
+          "schnellwahl": "Quick-start times (minutes)",
+          "melden_bei": "Notify on",
+          "notify_aktionen": "Notification actions",
+          "notify_entitaeten": "Notification entities"
         },
         "data_description": {
-          "anzahl_wecker": "How many outlets can run on a timer at the same time (1 to 10)."
+          "schnellwahl": "Every outlet gets a button per time that starts immediately. Type your own values and confirm with Enter (1 to 720, at most 8).",
+          "melden_bei": "When a message is sent.",
+          "notify_aktionen": "For example notify.whatsapp_message_to_x or notify.mobile_app_phone. The text is sent in the “message” field.",
+          "notify_entitaeten": "notify entities (new style). Messaged via notify.send_message with the title “Kurzzeitwecker”."
         }
       }
     },
     "error": {
-      "wecker_laeuft": "A timer with a higher number is still running. Stop it first."
+      "schnellwahl_ungueltig": "Only whole minutes from 1 to 720.",
+      "schnellwahl_zu_viele": "At most 8 quick-start times."
+    }
+  },
+  "selector": {
+    "melden_bei": {
+      "options": {
+        "start": "Start (and change)",
+        "ende": "End"
+      }
     }
   },
   "config_subentries": {
@@ -56,8 +69,8 @@
             "name": "Friendly name"
           },
           "data_description": {
-            "steckdose": "The entity to switch.",
-            "name": "Shown in the selection list."
+            "steckdose": "The entity that is switched.",
+            "name": "Name of the outlet's device, e.g. “Hallway outlet yellow”. Also used for the entity IDs (e.g. sensor.kzw_hallway_outlet_yellow_restzeit)."
           }
         },
         "reconfigure": {
@@ -67,26 +80,37 @@
             "name": "Friendly name"
           },
           "data_description": {
-            "steckdose": "The entity to switch.",
-            "name": "Shown in the selection list."
+            "steckdose": "The entity that is switched.",
+            "name": "Name of the outlet's device, e.g. “Hallway outlet yellow”. Also used for the entity IDs (e.g. sensor.kzw_hallway_outlet_yellow_restzeit)."
           }
         }
       },
       "error": {
         "name_leer": "Please enter a name.",
-        "name_strich": "The name must not start with “–”.",
         "name_doppelt": "Another outlet already uses this name.",
-        "steckdose_doppelt": "This outlet is already set up."
+        "steckdose_doppelt": "This outlet is already set up.",
+        "wecker_laeuft": "This outlet's timer is running. Please stop it first."
       },
       "abort": {
         "reconfigure_successful": "Outlet changed."
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "status": {
+        "state": {
+          "bereit": "Ready",
+          "laeuft": "Running",
+          "nicht_erreichbar": "Unavailable"
+        }
+      }
+    }
+  },
   "services": {
     "starten": {
       "name": "Start timer",
-      "description": "Turns on a configured outlet for a given time.",
+      "description": "Turns on a configured outlet for a given time. If its timer is already running, it is changed to the new duration.",
       "fields": {
         "steckdose": {
           "name": "Outlet",
@@ -100,11 +124,11 @@
     },
     "beenden": {
       "name": "Stop timer",
-      "description": "Stops a timer and turns its outlet off.",
+      "description": "Stops an outlet's timer and turns the outlet off.",
       "fields": {
-        "wecker": {
-          "name": "Timer",
-          "description": "Number of the timer."
+        "steckdose": {
+          "name": "Outlet",
+          "description": "Entity of a configured outlet."
         }
       }
     }

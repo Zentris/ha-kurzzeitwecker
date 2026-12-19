@@ -1,4 +1,10 @@
-"""Eingaben für die Dauer: Stunden und Minuten."""
+"""Eingabe der "Eigenen Dauer" je Steckdose (1 bis 720 Minuten).
+
+  number.kzw_<kennung>_eigene_dauer
+
+Der Wert bleibt gespeichert und gilt für den Start-Knopf. Die Schnellwahl-
+Knöpfe verwenden ihre feste Dauer.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +14,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import KurzzeitweckerConfigEntry
-from .entity import KurzzeitweckerEntity
+from .const import MAX_MINUTEN, MIN_MINUTEN
+from .entity import SteckdosenEntity
 
 
 async def async_setup_entry(
@@ -17,29 +24,26 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     m = entry.runtime_data
-    async_add_entities([
-        DauerEingabe(m, entry, "stunden", "Stunden", 12, UnitOfTime.HOURS, "mdi:clock-time-four-outline"),
-        DauerEingabe(m, entry, "minuten", "Minuten", 59, UnitOfTime.MINUTES, "mdi:clock-time-two-outline"),
-    ])
+    for s in m.steckdosen.values():
+        async_add_entities([EigeneDauer(m, entry, s)], config_subentry_id=s.sid)
 
 
-class DauerEingabe(KurzzeitweckerEntity, NumberEntity):
-    """Regler; der Wert wird im Speicher des Managers gehalten."""
+class EigeneDauer(SteckdosenEntity, NumberEntity):
+    """Eingabefeld in Minuten; der Wert liegt im Speicher des Managers."""
 
-    _attr_native_min_value = 0
+    _attr_icon = "mdi:timer-edit-outline"
+    _attr_native_min_value = MIN_MINUTEN
+    _attr_native_max_value = MAX_MINUTEN
     _attr_native_step = 1
-    _attr_mode = NumberMode.SLIDER
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_mode = NumberMode.BOX
 
-    def __init__(self, m, entry, schluessel, name, maximum, einheit, icon) -> None:
-        super().__init__(m, entry, schluessel, name, "number")
-        self._schluessel = schluessel
-        self._attr_native_max_value = maximum
-        self._attr_native_unit_of_measurement = einheit
-        self._attr_icon = icon
+    def __init__(self, m, entry, s) -> None:
+        super().__init__(m, entry, s, "eigene_dauer", "Eigene Dauer", "number")
 
     @property
     def native_value(self) -> float:
-        return getattr(self.manager, self._schluessel)
+        return self.manager.dauer_von(self.sid)
 
     async def async_set_native_value(self, value: float) -> None:
-        await self.manager.async_setze_dauer(**{self._schluessel: int(value)})
+        await self.manager.async_setze_dauer(self.sid, int(value))

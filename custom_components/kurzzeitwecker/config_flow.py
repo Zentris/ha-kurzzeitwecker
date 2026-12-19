@@ -1,10 +1,11 @@
 """Einrichtung über die Oberfläche.
 
-- Ersteinrichtung: Anzahl der Wecker und erste Steckdose (vorbelegt mit
+- Ersteinrichtung: erste Steckdose (vorbelegt mit
   switch.ts011f_steckdose_gelb / "Diele Steckdose Gelb").
-- "Konfigurieren" (Optionen): Anzahl der Wecker ändern.
+- "Konfigurieren" (Optionen): Schnellwahl-Zeiten und Benachrichtigungen.
 - Unterpunkte "Steckdose": hinzufügen, umbenennen/ändern (Zahnrad) und
-  löschen (Menü) direkt auf der Seite der Integration.
+  löschen (Menü) direkt auf der Seite der Integration. Jede Steckdose wird
+  ein eigenes Gerät mit eigenem Wecker.
 """
 
 from __future__ import annotations
@@ -25,30 +26,44 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
 )
 
 from .const import (
-    CONF_ANZAHL,
+    CONF_KENNUNG,
+    CONF_MELDEN_BEI,
     CONF_NAME,
+    CONF_NOTIFY_AKTIONEN,
+    CONF_NOTIFY_ENTITAETEN,
+    CONF_SCHNELLWAHL,
     CONF_STECKDOSE,
-    DEFAULT_ANZAHL,
+    CONFIG_VERSION,
+    DEFAULT_MELDEN_BEI,
+    DEFAULT_SCHNELLWAHL,
     DEFAULT_STECKDOSE,
     DEFAULT_STECKDOSE_NAME,
     DOMAIN,
     ERLAUBTE_DOMAENEN,
-    MAX_ANZAHL,
-    MIN_ANZAHL,
+    MAX_MINUTEN,
+    MAX_SCHNELLWAHL,
+    MELDEN_ENDE,
+    MELDEN_START,
+    MIN_MINUTEN,
     SUBENTRY_STECKDOSE,
 )
+from .kennung import neue_kennung
 
-ANZAHL_SELECTOR = NumberSelector(
-    NumberSelectorConfig(min=MIN_ANZAHL, max=MAX_ANZAHL, step=1, mode=NumberSelectorMode.BOX)
-)
 STECKDOSEN_SELECTOR = EntitySelector(EntitySelectorConfig(domain=ERLAUBTE_DOMAENEN))
+
+# Vorschläge für die Schnellwahl; eigene Werte (Minuten) sind erlaubt
+SCHNELLWAHL_VORSCHLAEGE = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240]
+
+# Benachrichtigungs-Aktionen, die keine "echten" Empfänger sind
+NOTIFY_AUSGENOMMEN = {"send_message", "persistent_notification", "notify"}
 
 
 def _pruefe_steckdose(
@@ -62,8 +77,6 @@ def _pruefe_steckdose(
     name = name.strip()
     if not name:
         fehler[CONF_NAME] = "name_leer"
-    elif name.startswith("–"):
-        fehler[CONF_NAME] = "name_strich"
     if eintrag is not None:
         for sub in eintrag.get_subentries_of_type(SUBENTRY_STECKDOSE):
             if sub.subentry_id == eigene_subentry_id:
@@ -75,10 +88,20 @@ def _pruefe_steckdose(
     return fehler
 
 
+def _vergebene_kennungen(eintrag: ConfigEntry | None) -> set[str]:
+    if eintrag is None:
+        return set()
+    return {
+        sub.data[CONF_KENNUNG]
+        for sub in eintrag.get_subentries_of_type(SUBENTRY_STECKDOSE)
+        if sub.data.get(CONF_KENNUNG)
+    }
+
+
 class KurzzeitweckerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Ersteinrichtung."""
 
-    VERSION = 1
+    VERSION = CONFIG_VERSION
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         fehler: dict[str, str] = {}
@@ -92,7 +115,11 @@ class KurzzeitweckerConfigFlow(ConfigFlow, domain=DOMAIN):
                     {
                         "subentry_type": SUBENTRY_STECKDOSE,
                         "title": name,
-                        "data": {CONF_STECKDOSE: steckdose, CONF_NAME: name},
+                        "data": {
+                            CONF_STECKDOSE: steckdose,
+                            CONF_NAME: name,
+                            CONF_KENNUNG: neue_kennung(name, ()),
+                        },
                         "unique_id": steckdose,
                     }
                 )
@@ -100,18 +127,21 @@ class KurzzeitweckerConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title="Kurzzeitwecker",
                     data={},
-                    options={CONF_ANZAHL: int(user_input[CONF_ANZAHL])},
+                    options={
+                        CONF_SCHNELLWAHL: list(DEFAULT_SCHNELLWAHL),
+                        CONF_MELDEN_BEI: list(DEFAULT_MELDEN_BEI),
+                        CONF_NOTIFY_AKTIONEN: [],
+                        CONF_NOTIFY_ENTITAETEN: [],
+                    },
                     subentries=subentries,
                 )
 
         vorschlag = user_input or {
-            CONF_ANZAHL: DEFAULT_ANZAHL,
             CONF_STECKDOSE: DEFAULT_STECKDOSE,
             CONF_NAME: DEFAULT_STECKDOSE_NAME,
         }
         schema = probatio.Schema(
             {
-                probatio.Required(CONF_ANZAHL, default=vorschlag.get(CONF_ANZAHL, DEFAULT_ANZAHL)): ANZAHL_SELECTOR,
                 probatio.Optional(CONF_STECKDOSE, description={"suggested_value": vorschlag.get(CONF_STECKDOSE)}): STECKDOSEN_SELECTOR,
                 probatio.Optional(CONF_NAME, description={"suggested_value": vorschlag.get(CONF_NAME)}): TextSelector(),
             }
@@ -132,20 +162,76 @@ class KurzzeitweckerConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class KurzzeitweckerOptionsFlow(OptionsFlow):
-    """Anzahl der Wecker ändern."""
+    """Schnellwahl-Zeiten und Benachrichtigungen."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         fehler: dict[str, str] = {}
         if user_input is not None:
-            anzahl = int(user_input[CONF_ANZAHL])
-            manager = getattr(self.config_entry, "runtime_data", None)
-            laufend = sorted(manager.wecker) if manager is not None else []
-            if laufend and max(laufend) > anzahl:
-                fehler[CONF_ANZAHL] = "wecker_laeuft"
-            else:
-                return self.async_create_entry(data={CONF_ANZAHL: anzahl})
-        aktuell = self.config_entry.options.get(CONF_ANZAHL, DEFAULT_ANZAHL)
-        schema = probatio.Schema({probatio.Required(CONF_ANZAHL, default=aktuell): ANZAHL_SELECTOR})
+            # Schnellwahl: Texte -> ganze Minuten, prüfen, sortieren
+            try:
+                minuten = sorted({int(str(x).strip()) for x in user_input.get(CONF_SCHNELLWAHL, [])})
+            except ValueError:
+                minuten = []
+                fehler[CONF_SCHNELLWAHL] = "schnellwahl_ungueltig"
+            if not fehler and any(not MIN_MINUTEN <= x <= MAX_MINUTEN for x in minuten):
+                fehler[CONF_SCHNELLWAHL] = "schnellwahl_ungueltig"
+            elif len(minuten) > MAX_SCHNELLWAHL:
+                fehler[CONF_SCHNELLWAHL] = "schnellwahl_zu_viele"
+            if not fehler:
+                return self.async_create_entry(
+                    data={
+                        CONF_SCHNELLWAHL: minuten,
+                        CONF_MELDEN_BEI: list(user_input.get(CONF_MELDEN_BEI, [])),
+                        CONF_NOTIFY_AKTIONEN: list(user_input.get(CONF_NOTIFY_AKTIONEN, [])),
+                        CONF_NOTIFY_ENTITAETEN: list(user_input.get(CONF_NOTIFY_ENTITAETEN, [])),
+                    }
+                )
+
+        opt = user_input or self.config_entry.options
+        # Alle vorhandenen Benachrichtigungs-Aktionen (z. B. WhatsApp, Handy-App)
+        aktionen = sorted(
+            f"notify.{dienst}"
+            for dienst in self.hass.services.async_services_for_domain("notify")
+            if dienst not in NOTIFY_AUSGENOMMEN
+        )
+        gewaehlt_aktionen = list(opt.get(CONF_NOTIFY_AKTIONEN, []))
+        schnellwahl = [str(x) for x in opt.get(CONF_SCHNELLWAHL, DEFAULT_SCHNELLWAHL)]
+        vorschlaege = sorted({*map(str, SCHNELLWAHL_VORSCHLAEGE), *schnellwahl}, key=lambda t: (len(t), t))
+
+        schema = probatio.Schema(
+            {
+                probatio.Optional(CONF_SCHNELLWAHL, default=schnellwahl): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[SelectOptionDict(value=v, label=f"{v} min") for v in vorschlaege],
+                        multiple=True,
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                        sort=False,
+                    )
+                ),
+                probatio.Optional(
+                    CONF_MELDEN_BEI, default=list(opt.get(CONF_MELDEN_BEI, DEFAULT_MELDEN_BEI))
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[MELDEN_START, MELDEN_ENDE],
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                        translation_key=CONF_MELDEN_BEI,
+                    )
+                ),
+                probatio.Optional(CONF_NOTIFY_AKTIONEN, default=gewaehlt_aktionen): SelectSelector(
+                    SelectSelectorConfig(
+                        options=sorted({*aktionen, *gewaehlt_aktionen}),
+                        multiple=True,
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                probatio.Optional(
+                    CONF_NOTIFY_ENTITAETEN, default=list(opt.get(CONF_NOTIFY_ENTITAETEN, []))
+                ): EntitySelector(EntitySelectorConfig(domain="notify", multiple=True)),
+            }
+        )
         return self.async_show_form(step_id="init", data_schema=schema, errors=fehler)
 
 
@@ -162,7 +248,11 @@ class SteckdoseSubentryFlow(ConfigSubentryFlow):
             if not fehler:
                 return self.async_create_entry(
                     title=name,
-                    data={CONF_STECKDOSE: steckdose, CONF_NAME: name},
+                    data={
+                        CONF_STECKDOSE: steckdose,
+                        CONF_NAME: name,
+                        CONF_KENNUNG: neue_kennung(name, _vergebene_kennungen(eintrag)),
+                    },
                     unique_id=steckdose,
                 )
         return self.async_show_form(
@@ -177,12 +267,20 @@ class SteckdoseSubentryFlow(ConfigSubentryFlow):
             steckdose = user_input[CONF_STECKDOSE]
             name = str(user_input[CONF_NAME]).strip()
             fehler = _pruefe_steckdose(eintrag, steckdose, name, sub.subentry_id)
+            manager = getattr(eintrag, "runtime_data", None)
+            if (
+                steckdose != sub.data[CONF_STECKDOSE]
+                and manager is not None
+                and sub.subentry_id in manager.wecker
+            ):
+                fehler[CONF_STECKDOSE] = "wecker_laeuft"
             if not fehler:
                 return self.async_update_and_abort(
                     eintrag,
                     sub,
                     title=name,
-                    data={CONF_STECKDOSE: steckdose, CONF_NAME: name},
+                    # Kennung bleibt, damit die Entitäts-IDs gleich bleiben
+                    data={**sub.data, CONF_STECKDOSE: steckdose, CONF_NAME: name},
                     unique_id=steckdose,
                 )
         return self.async_show_form(

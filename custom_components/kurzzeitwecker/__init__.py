@@ -2,18 +2,19 @@
 
 Einrichtung über Einstellungen > Geräte & Dienste > Integration hinzufügen >
 "Kurzzeitwecker". Steckdosen werden dort als Unterpunkte ("Steckdose
-hinzufügen") gepflegt, die Anzahl der Wecker über "Konfigurieren".
+hinzufügen") gepflegt; jede Steckdose bekommt ein eigenes Gerät mit eigenem
+Wecker. Schnellwahl-Zeiten und Benachrichtigungen stellt man unter
+"Konfigurieren" ein.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 
 import probatio
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
@@ -22,17 +23,26 @@ from homeassistant.helpers.typing import ConfigType
 from .const import (
     ATTR_MINUTEN,
     ATTR_STECKDOSE,
-    ATTR_WECKER,
+    CONF_KENNUNG,
+    CONF_MELDEN_BEI,
+    CONF_NAME,
+    CONF_NOTIFY_AKTIONEN,
+    CONF_NOTIFY_ENTITAETEN,
+    CONF_SCHNELLWAHL,
+    CONFIG_VERSION,
+    DEFAULT_MELDEN_BEI,
+    DEFAULT_SCHNELLWAHL,
     DOMAIN,
-    MAX_ANZAHL,
     MAX_MINUTEN,
     MIN_MINUTEN,
     PLATFORMS,
     SERVICE_BEENDEN,
     SERVICE_STARTEN,
     STORAGE_VERSION,
+    SUBENTRY_STECKDOSE,
     VERSION,
 )
+from .kennung import neue_kennung
 from .manager import KurzzeitweckerManager
 
 _LOGGER = logging.getLogger(__package__)
@@ -49,12 +59,15 @@ SCHEMA_STARTEN = probatio.Schema(
         ),
     }
 )
-SCHEMA_BEENDEN = probatio.Schema(
-    {
-        probatio.Required(ATTR_WECKER): probatio.All(
-            probatio.Coerce(int), probatio.Range(min=1, max=MAX_ANZAHL)
-        ),
-    }
+SCHEMA_BEENDEN = probatio.Schema({probatio.Required(ATTR_STECKDOSE): cv.entity_id})
+
+# Schlüssel der Entitäten je Steckdose (unique_id = <subentry_id>_<schluessel>).
+# "start" gibt es zweimal (Sensor und Knopf); die Schnellwahl-Knöpfe
+# (<minuten>_min) hängen an den Optionen und kommen getrennt dazu.
+SCHLUESSEL_JE_STECKDOSE = (
+    "status", "start", "ende", "laufzeit", "restzeit",   # Sensoren
+    "stopp",                                             # Knopf (neben "start")
+    "eigene_dauer",                                      # Eingabe
 )
 
 
@@ -68,20 +81,54 @@ def _manager(hass: HomeAssistant) -> KurzzeitweckerManager:
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Dienste registrieren (einmalig, unabhängig von der Konfiguration)."""
 
-    async def _starten(call: ServiceCall) -> ServiceResponse:
-        nr = await _manager(hass).async_starten(
+    async def _starten(call: ServiceCall) -> None:
+        await _manager(hass).async_starten_entitaet(
             call.data[ATTR_STECKDOSE], call.data[ATTR_MINUTEN]
         )
-        return {"wecker": nr}
 
     async def _beenden(call: ServiceCall) -> None:
-        await _manager(hass).async_beenden(call.data[ATTR_WECKER], "gestoppt (Dienst)")
+        await _manager(hass).async_beenden_entitaet(call.data[ATTR_STECKDOSE])
 
-    hass.services.async_register(
-        DOMAIN, SERVICE_STARTEN, _starten, schema=SCHEMA_STARTEN,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
+    hass.services.async_register(DOMAIN, SERVICE_STARTEN, _starten, schema=SCHEMA_STARTEN)
     hass.services.async_register(DOMAIN, SERVICE_BEENDEN, _beenden, schema=SCHEMA_BEENDEN)
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: KurzzeitweckerConfigEntry) -> bool:
+    """Umstieg von Kurzzeitwecker 2.x (Version 1) auf 3.x (Version 2).
+
+    - Optionen: "Anzahl Wecker" entfällt, Schnellwahl und Benachrichtigung
+      kommen mit Vorgaben dazu.
+    - Steckdosen: bekommen eine feste Kennung für ihre Entitäts-IDs.
+    Laufende Wecker übernimmt der Manager beim Laden aus dem Speicher; alte
+    Entitäten räumt async_setup_entry weg.
+    """
+    if entry.version > CONFIG_VERSION:
+        _LOGGER.error("Konfiguration stammt aus einer neueren Version (%s)", entry.version)
+        return False
+    if entry.version == 1:
+        _LOGGER.info("Kurzzeitwecker: Umstieg der Konfiguration von 2.x auf %s", VERSION)
+        vergeben: set[str] = set()
+        for sub in entry.get_subentries_of_type(SUBENTRY_STECKDOSE):
+            if sub.data.get(CONF_KENNUNG):
+                vergeben.add(sub.data[CONF_KENNUNG])
+                continue
+            kennung = neue_kennung(sub.data[CONF_NAME], vergeben)
+            vergeben.add(kennung)
+            hass.config_entries.async_update_subentry(
+                entry, sub, data={**sub.data, CONF_KENNUNG: kennung}
+            )
+            _LOGGER.info("Steckdose %s erhält Kennung %s", sub.data[CONF_NAME], kennung)
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                CONF_SCHNELLWAHL: list(DEFAULT_SCHNELLWAHL),
+                CONF_MELDEN_BEI: list(DEFAULT_MELDEN_BEI),
+                CONF_NOTIFY_AKTIONEN: [],
+                CONF_NOTIFY_ENTITAETEN: [],
+            },
+            version=CONFIG_VERSION,
+        )
     return True
 
 
@@ -91,22 +138,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: KurzzeitweckerConfigEntr
     await manager.async_laden()
     entry.runtime_data = manager
 
-    # Entitäten von Weckern entfernen, die es nach Verringern der Anzahl
-    # nicht mehr gibt (sonst bleiben sie als "nicht verfügbar" stehen).
+    # Entitäten entfernen, die es nicht mehr gibt (Version 2.x, abgewählte
+    # Schnellwahl-Zeiten), sonst blieben sie als "nicht verfügbar" stehen.
+    erwartet = {f"{entry.entry_id}_meldung", f"{entry.entry_id}_uebersicht"}
+    for sid in manager.steckdosen:
+        erwartet |= {f"{sid}_{k}" for k in SCHLUESSEL_JE_STECKDOSE}
+        erwartet |= {f"{sid}_{mi}_min" for mi in manager.schnellwahl}
     registry = er.async_get(hass)
-    muster = re.compile(rf"^{re.escape(entry.entry_id)}_wecker_(\d+)_")
     for eintrag in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if (m := muster.match(eintrag.unique_id)) and int(m.group(1)) > manager.anzahl:
-            _LOGGER.debug("Entferne Entität %s (Wecker %s > Anzahl %s)",
-                          eintrag.entity_id, m.group(1), manager.anzahl)
+        if eintrag.unique_id not in erwartet:
+            _LOGGER.debug("Entferne veraltete Entität %s", eintrag.entity_id)
             registry.async_remove(eintrag.entity_id)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Änderungen an Optionen oder Steckdosen (Unterpunkte) -> neu laden
     entry.async_on_unload(entry.add_update_listener(_async_neu_laden))
     _LOGGER.info(
-        "Kurzzeitwecker %s geladen: %s Wecker, Steckdosen: %s",
-        VERSION, manager.anzahl, manager.steckdosen,
+        "Kurzzeitwecker %s geladen: %s Steckdose(n) %s, Schnellwahl %s min, Benachrichtigung %s",
+        VERSION,
+        len(manager.steckdosen),
+        {s.entity_id: s.name for s in manager.steckdosen.values()},
+        manager.schnellwahl,
+        [*manager.notify_aktionen, *manager.notify_entitaeten] or "aus",
     )
     return True
 

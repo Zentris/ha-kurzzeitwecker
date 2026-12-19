@@ -1,0 +1,142 @@
+# =============================================================================
+#  Kurzzeitwecker – Karte für EINE Steckdose          ab Version 3.0.0
+#  Getestet mit HA Core 2026.12.2 / Frontend 20261125.5
+# -----------------------------------------------------------------------------
+#  Beispiel für "Diele Steckdose Gelb" (Kennung diele_steckdose_gelb).
+#  Für eine andere Steckdose: Datei kopieren und überall
+#  "kzw_diele_steckdose_gelb" durch deren Kennung ersetzen, z. B.
+#  "kzw_kaffeemaschine". Die Kennungen stehen auf der Geräteseite der
+#  Steckdose in den Entitäts-IDs.
+#
+#  Einfügen: Dashboard › Stift › "+ Karte hinzufügen" › ganz unten "Manuell"
+#  › Inhalt ersetzen › Speichern.
+#
+#  Die Karte ist nur ein Vorschlag. Jede Entität kann einzeln überall im
+#  Dashboard stehen (z. B. nur die Restzeit als Kachel). Reihenfolge,
+#  Namen und Symbole lassen sich frei ändern.
+# =============================================================================
+type: vertical-stack
+cards:
+  # ---- Kopf: Name und Zustand (Bereit / Läuft / Nicht erreichbar) ------------
+  - type: tile
+    entity: sensor.kzw_diele_steckdose_gelb_status
+    name: Diele Steckdose Gelb
+    vertical: false
+
+  # ---- Schnellwahl: ein Tipp startet sofort (läuft er schon: neu stellen) -----
+  - type: grid
+    columns: 5
+    square: false
+    cards:
+      - type: button
+        entity: button.kzw_diele_steckdose_gelb_5_min
+        name: 5 min
+        icon: mdi:timer-outline
+        show_state: false
+        icon_height: 32px
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.kzw_diele_steckdose_gelb_5_min
+      - type: button
+        entity: button.kzw_diele_steckdose_gelb_10_min
+        name: 10 min
+        icon: mdi:timer-outline
+        show_state: false
+        icon_height: 32px
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.kzw_diele_steckdose_gelb_10_min
+      - type: button
+        entity: button.kzw_diele_steckdose_gelb_15_min
+        name: 15 min
+        icon: mdi:timer-outline
+        show_state: false
+        icon_height: 32px
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.kzw_diele_steckdose_gelb_15_min
+      - type: button
+        entity: button.kzw_diele_steckdose_gelb_30_min
+        name: 30 min
+        icon: mdi:timer-outline
+        show_state: false
+        icon_height: 32px
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.kzw_diele_steckdose_gelb_30_min
+      - type: button
+        entity: button.kzw_diele_steckdose_gelb_60_min
+        name: 1 h
+        icon: mdi:timer-outline
+        show_state: false
+        icon_height: 32px
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.kzw_diele_steckdose_gelb_60_min
+
+  # ---- Eigene Dauer, Start/Stopp und – nur während des Laufs – die Zeiten -----
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: number.kzw_diele_steckdose_gelb_eigene_dauer
+        name: Eigene Dauer
+      - type: buttons
+        entities:
+          - entity: button.kzw_diele_steckdose_gelb_start
+            name: Start
+            icon: mdi:play-circle-outline
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.kzw_diele_steckdose_gelb_start
+          - entity: button.kzw_diele_steckdose_gelb_stopp
+            name: Stopp
+            icon: mdi:stop-circle-outline
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.kzw_diele_steckdose_gelb_stopp
+              confirmation:
+                text: Wecker wirklich beenden und Steckdose ausschalten?
+      - type: conditional
+        conditions:
+          - entity: sensor.kzw_diele_steckdose_gelb_status
+            state: laeuft
+        row:
+          entity: sensor.kzw_diele_steckdose_gelb_start
+          name: Gestartet
+          format: time
+      - type: conditional
+        conditions:
+          - entity: sensor.kzw_diele_steckdose_gelb_status
+            state: laeuft
+        row:
+          entity: sensor.kzw_diele_steckdose_gelb_ende
+          name: Endet um
+          format: time
+      - type: conditional
+        conditions:
+          - entity: sensor.kzw_diele_steckdose_gelb_status
+            state: laeuft
+        row:
+          entity: sensor.kzw_diele_steckdose_gelb_laufzeit
+          name: Läuft seit
+      - type: conditional
+        conditions:
+          - entity: sensor.kzw_diele_steckdose_gelb_status
+            state: laeuft
+        row:
+          entity: sensor.kzw_diele_steckdose_gelb_restzeit
+          name: Restzeit

@@ -1,5 +1,36 @@
 # Changelog
 
+## 3.0.0 – 19.12.2026
+Große Änderung: Bitte vor dem Update Abschnitt 1 der README lesen (alte Karte ersetzen).
+### Geändert
+- **Jede Steckdose hat ihren eigenen Wecker** und ist ein eigenes Gerät mit
+  verständlichem Namen. Alle Steckdosen können gleichzeitig laufen.
+- Eigene Entitäten je Steckdose (`…kzw_<kennung>_…`): Status, Start, Ende,
+  Laufzeit, Restzeit, eigene Dauer, Start, Stopp und Schnellwahl. Sie lassen
+  sich einzeln überall im Dashboard anordnen.
+- Laufzeit und Restzeit sind jetzt Dauer-Sensoren in Minuten (Anzeige z. B.
+  „1 h 5 min“) und fluten den Verlauf nicht mehr.
+- Dienst `kurzzeitwecker.beenden` erwartet jetzt `steckdose` statt `wecker`.
+- Attribut `laufend` von `sensor.kurzzeitwecker_uebersicht` ist eine Liste.
+### Hinzugefügt
+- Schnellwahl-Knöpfe 5, 10, 15, 30, 60 min (unter „Konfigurieren“ änderbar,
+  höchstens 8). Während des Laufs stellt ein Tipp den Wecker neu.
+- Eigene Dauer je Steckdose (1 bis 720 min), bleibt gespeichert.
+- Benachrichtigung bei Start und Ende über Benachrichtigungs-Aktionen
+  (z. B. WhatsApp) und/oder notify-Entitäten.
+- Ereignisse `kurzzeitwecker_gestartet` und `kurzzeitwecker_beendet` für
+  eigene Automationen.
+- Status „Nicht erreichbar“, wenn die Steckdose nicht verfügbar ist.
+- Beispielkarten: eine Steckdose, Übersicht, Verlauf.
+- Automatischer Umstieg von 2.x: Steckdosen, Namen und laufende Wecker
+  werden übernommen, alte Entitäten entfernt.
+### Entfernt
+- Auswahlliste der Steckdosen, „Anzahl Wecker“, Regler Stunden/Minuten,
+  „Laufender Wecker“ und die Wecker-Nummern.
+### Behoben
+- Wird eine Steckdose mit laufendem Wecker gelöscht, wird sie jetzt
+  ausgeschaltet (vorher lief der Wecker ohne Anzeige weiter).
+
 ## 2.0.2 – 18.12.2026
 ### Hinzugefügt
 - Lizenz (MIT), vom Marketplace für die Aufnahme verlangt

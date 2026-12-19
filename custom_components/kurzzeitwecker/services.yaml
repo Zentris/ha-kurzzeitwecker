@@ -22,11 +22,13 @@ starten:
           mode: box
 beenden:
   fields:
-    wecker:
+    steckdose:
       required: true
-      example: 1
+      example: switch.ts011f_steckdose_gelb
       selector:
-        number:
-          min: 1
-          max: 10
-          mode: box
+        entity:
+          domain:
+            - switch
+            - light
+            - fan
+            - input_boolean

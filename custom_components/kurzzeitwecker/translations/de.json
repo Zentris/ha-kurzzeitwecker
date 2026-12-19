@@ -3,22 +3,19 @@
     "step": {
       "user": {
         "title": "Kurzzeitwecker einrichten",
-        "description": "Lege fest, wie viele Wecker gleichzeitig laufen dürfen, und wähle die erste Steckdose. Weitere Steckdosen fügst du danach auf der Seite der Integration mit „Steckdose hinzufügen“ hinzu.",
+        "description": "Wähle die erste Steckdose. Jede Steckdose bekommt ein eigenes Gerät mit eigenem Wecker. Weitere Steckdosen fügst du danach auf der Seite der Integration mit „Steckdose hinzufügen“ hinzu.",
         "data": {
-          "anzahl_wecker": "Anzahl Wecker",
           "steckdose": "Erste Steckdose",
           "name": "Verständlicher Name"
         },
         "data_description": {
-          "anzahl_wecker": "So viele Steckdosen können gleichzeitig zeitgesteuert laufen (1 bis 10). Später unter „Konfigurieren“ änderbar.",
           "steckdose": "Die Entität der Steckdose (z. B. switch.ts011f_steckdose_gelb). Kann leer bleiben.",
-          "name": "So erscheint die Steckdose in der Auswahl, z. B. „Diele Steckdose Gelb“."
+          "name": "So heißt das Gerät der Steckdose, z. B. „Diele Steckdose Gelb“. Daraus entstehen auch die Entitäts-IDs (z. B. sensor.kzw_diele_steckdose_gelb_restzeit)."
         }
       }
     },
     "error": {
       "name_leer": "Bitte einen Namen eingeben.",
-      "name_strich": "Der Name darf nicht mit „–“ beginnen.",
       "name_doppelt": "Diesen Namen hat schon eine andere Steckdose.",
       "steckdose_doppelt": "Diese Steckdose ist schon eingerichtet."
     },
@@ -30,16 +27,32 @@
     "step": {
       "init": {
         "title": "Kurzzeitwecker konfigurieren",
+        "description": "Schnellwahl-Zeiten gelten für alle Steckdosen. Benachrichtigungen gehen an alle gewählten Empfänger.",
         "data": {
-          "anzahl_wecker": "Anzahl Wecker"
+          "schnellwahl": "Schnellwahl-Zeiten (Minuten)",
+          "melden_bei": "Benachrichtigen bei",
+          "notify_aktionen": "Benachrichtigungs-Aktionen",
+          "notify_entitaeten": "Benachrichtigungs-Entitäten"
         },
         "data_description": {
-          "anzahl_wecker": "So viele Steckdosen können gleichzeitig zeitgesteuert laufen (1 bis 10)."
+          "schnellwahl": "Für jede Zeit bekommt jede Steckdose einen eigenen Knopf, der sofort startet. Eigene Werte eintippen und mit Enter übernehmen (1 bis 720, höchstens 8).",
+          "melden_bei": "Wann eine Nachricht verschickt wird.",
+          "notify_aktionen": "Zum Beispiel notify.whatsapp_message_zu_ralf_senden oder notify.mobile_app_handy. Die Nachricht steht im Feld „message“.",
+          "notify_entitaeten": "notify-Entitäten (neue Art). Werden über notify.send_message mit dem Titel „Kurzzeitwecker“ angeschrieben."
         }
       }
     },
     "error": {
-      "wecker_laeuft": "Ein Wecker mit höherer Nummer läuft noch. Bitte erst beenden."
+      "schnellwahl_ungueltig": "Bitte nur ganze Minuten von 1 bis 720 eingeben.",
+      "schnellwahl_zu_viele": "Höchstens 8 Schnellwahl-Zeiten."
+    }
+  },
+  "selector": {
+    "melden_bei": {
+      "options": {
+        "start": "Start (und Neu stellen)",
+        "ende": "Ende"
+      }
     }
   },
   "config_subentries": {
@@ -57,7 +70,7 @@
           },
           "data_description": {
             "steckdose": "Die Entität, die geschaltet wird.",
-            "name": "So erscheint die Steckdose in der Auswahl."
+            "name": "So heißt das Gerät der Steckdose, z. B. „Diele Steckdose Gelb“. Daraus entstehen auch die Entitäts-IDs (z. B. sensor.kzw_diele_steckdose_gelb_restzeit)."
           }
         },
         "reconfigure": {
@@ -68,25 +81,36 @@
           },
           "data_description": {
             "steckdose": "Die Entität, die geschaltet wird.",
-            "name": "So erscheint die Steckdose in der Auswahl."
+            "name": "So heißt das Gerät der Steckdose, z. B. „Diele Steckdose Gelb“. Daraus entstehen auch die Entitäts-IDs (z. B. sensor.kzw_diele_steckdose_gelb_restzeit)."
           }
         }
       },
       "error": {
         "name_leer": "Bitte einen Namen eingeben.",
-        "name_strich": "Der Name darf nicht mit „–“ beginnen.",
         "name_doppelt": "Diesen Namen hat schon eine andere Steckdose.",
-        "steckdose_doppelt": "Diese Steckdose ist schon eingerichtet."
+        "steckdose_doppelt": "Diese Steckdose ist schon eingerichtet.",
+        "wecker_laeuft": "Der Wecker dieser Steckdose läuft gerade. Bitte erst stoppen."
       },
       "abort": {
         "reconfigure_successful": "Steckdose wurde geändert."
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "status": {
+        "state": {
+          "bereit": "Bereit",
+          "laeuft": "Läuft",
+          "nicht_erreichbar": "Nicht erreichbar"
+        }
+      }
+    }
+  },
   "services": {
     "starten": {
       "name": "Wecker starten",
-      "description": "Schaltet eine eingerichtete Steckdose für eine bestimmte Zeit ein.",
+      "description": "Schaltet eine eingerichtete Steckdose für eine bestimmte Zeit ein. Läuft ihr Wecker schon, wird er auf die neue Dauer umgestellt.",
       "fields": {
         "steckdose": {
           "name": "Steckdose",
@@ -100,11 +124,11 @@
     },
     "beenden": {
       "name": "Wecker beenden",
-      "description": "Beendet einen Wecker und schaltet seine Steckdose aus.",
+      "description": "Beendet den Wecker einer Steckdose und schaltet sie aus.",
       "fields": {
-        "wecker": {
-          "name": "Wecker",
-          "description": "Nummer des Weckers."
+        "steckdose": {
+          "name": "Steckdose",
+          "description": "Entität einer eingerichteten Steckdose."
         }
       }
     }

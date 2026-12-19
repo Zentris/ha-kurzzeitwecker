@@ -1,0 +1,18 @@
+# =============================================================================
+#  Kurzzeitwecker – Übersicht aller laufenden Wecker   ab Version 3.0.0
+#  Einfügen: Dashboard › Stift › "+ Karte hinzufügen" › "Manuell".
+#  Zeigt alle Steckdosen, deren Wecker gerade läuft (Uhrzeiten in Lokalzeit).
+# =============================================================================
+type: markdown
+title: Laufende Wecker
+content: |
+  {% set laufend = state_attr('sensor.kurzzeitwecker_uebersicht', 'laufend') or [] %}
+  {% if laufend | count == 0 %}
+  Kein Wecker aktiv.
+  {% else %}
+  | Steckdose | Start | Ende | Rest |
+  |:--|:-:|:-:|--:|
+  {% for w in laufend %}
+  | {{ w.name }} | {{ as_datetime(w.start) | as_local | as_timestamp | timestamp_custom('%H:%M') }} | {{ as_datetime(w.ende) | as_local | as_timestamp | timestamp_custom('%H:%M') }} | {{ w.restzeit_minuten }} min |
+  {% endfor %}
+  {% endif %}

@@ -1,31 +1,34 @@
 # Kurzzeitwecker für Steckdosen (Home-Assistant-Integration)
 
-Version: 2.0.2 · Voraussetzung: Home Assistant 2026.12 oder neuer
+Version: 3.0.0 · Voraussetzung: Home Assistant 2026.12 oder neuer
 (getestet mit Core 2026.12.2 und Frontend 20261125.5)
 
 Schaltet eine Steckdose für eine einstellbare Zeit (1 Minute bis 12 Stunden)
-ein und danach automatisch wieder aus. Mehrere Wecker laufen gleichzeitig
-(Start: 2, einstellbar 1 bis 10). Die Bedienung ist für Mitbewohner ohne
-HA-Kenntnisse gedacht: Sie sehen nur verständliche Namen, und die Auswahl
-zeigt nur Steckdosen, die gerade nicht laufen.
+ein und danach automatisch wieder aus. **Jede Steckdose hat ihren eigenen
+Wecker** und erscheint in Home Assistant als eigenes Gerät mit verständlichem
+Namen. Alle Steckdosen können gleichzeitig laufen. Gestartet wird mit einem
+Tipp auf eine Schnellwahl (5, 10, 15, 30, 60 min) oder mit einer eigenen
+Dauer. Bei Start und Ende kann eine Nachricht verschickt werden (z. B. per
+WhatsApp oder an die Handy-App).
 
-**Neu in 2.0.0:** Der Kurzzeitwecker ist jetzt eine eigene Integration. Du
-richtest Steckdosen und die Anzahl der Wecker komplett in der Oberfläche ein
-(Einstellungen › Geräte & Dienste). Es muss keine YAML-Datei mehr bearbeitet
-werden.
+**Neu in 3.0.0:** keine Auswahlliste und keine „Anzahl Wecker“ mehr. Jede
+Steckdose hat ihre eigenen Knöpfe und Anzeigen, die du frei im Dashboard
+anordnen kannst. Wer von 2.x kommt, liest zuerst Abschnitt 1.
 
 ---
 
-## 1. Alte Version 1.x entfernen (nur falls vorhanden)
-1. Datei `/config/packages/kurzzeitwecker.yaml` löschen, falls es sie gibt.
-2. Die alte Dashboard-Karte (mit „Wecker 1“, „Wecker 2“, „Wecker 3“) löschen.
-3. HA neu starten.
+## 1. Umstieg von 2.x
+Das Update übernimmt Steckdosen, Namen und laufende Wecker automatisch.
+Danach:
+1. Die alte Dashboard-Karte löschen. Ihre Entitäten (`select.kurzzeitwecker_…`,
+   `sensor.kurzzeitwecker_wecker_1…`, `button.kurzzeitwecker_starten` usw.)
+   gibt es nicht mehr.
+2. Die neuen Karten aus Abschnitt 5 einfügen.
+3. Automationen mit `kurzzeitwecker.beenden` anpassen: statt `wecker: 1` jetzt
+   `steckdose: switch.…` (Abschnitt 8).
 
-> Warum 1.x bei dir nicht lief: Die Karte zeigt „Entität nicht gefunden“, wenn
-> das Package nicht geladen wird (Packages nicht in `configuration.yaml`
-> eingeschaltet oder Datei im falschen Ordner). Die „4 Wecker“ waren
-> vermutlich die vier Kästen der alten Karte im Bearbeiten-Modus: die
-> Bedienung plus „Wecker 1“ bis „Wecker 3“. Das alles fällt mit 2.0.0 weg.
+Bleiben gibt es: `sensor.kurzzeitwecker_meldung` und
+`sensor.kurzzeitwecker_uebersicht` (das Attribut `laufend` ist jetzt eine Liste).
 
 ## 2. Installation
 
@@ -50,7 +53,7 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 **File editor** oder **Samba share**.
 1. Im Ordner `/config` den Ordner `custom_components` anlegen (falls es ihn
    noch nicht gibt), darin den Ordner `kurzzeitwecker`.
-2. Den **Inhalt** von `kurzzeitwecker-2.0.2.zip` in
+2. Den **Inhalt** von `kurzzeitwecker-3.0.0.zip` in
    `/config/custom_components/kurzzeitwecker/` kopieren. Danach muss es
    die Datei `/config/custom_components/kurzzeitwecker/manifest.json` geben.
 3. **Einstellungen › System › Neu starten**
@@ -58,9 +61,9 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 Mit dem Add-on „Terminal & SSH“ geht das auch per Befehl (ZIP vorher nach
 `/config/www` oder `/share` hochladen):
 ```bash
-mkdir -p ~/pakete && unzip kurzzeitwecker-2.0.2.zip -d ~/pakete/kurzzeitwecker-2.0.2
-~/pakete/kurzzeitwecker-2.0.2/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
-~/pakete/kurzzeitwecker-2.0.2/update.sh -d /config/custom_components/kurzzeitwecker
+mkdir -p ~/pakete && unzip kurzzeitwecker-3.0.0.zip -d ~/pakete/kurzzeitwecker-3.0.0
+~/pakete/kurzzeitwecker-3.0.0/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
+~/pakete/kurzzeitwecker-3.0.0/update.sh -d /config/custom_components/kurzzeitwecker
 ha core restart
 ```
 Spätere Updates: `cd /config/custom_components/kurzzeitwecker && ./update.sh -z <neues-zip>`,
@@ -72,92 +75,141 @@ danach `ha core restart`. Rückgängig: `./update.sh --rollback`. Alle Optionen:
 2. **Kurzzeitwecker** suchen und auswählen.
    (Wird er nicht gefunden: Schritt 2 prüfen und HA neu starten. Eventuell
    hilft im Browser einmal Strg+F5.)
-3. Im Formular steht schon:
-   - Anzahl Wecker: **2**
-   - Erste Steckdose: **switch.ts011f_steckdose_gelb**
-   - Verständlicher Name: **Diele Steckdose Gelb**
-
+3. Im Formular steht schon die erste Steckdose
+   **switch.ts011f_steckdose_gelb** mit dem Namen **Diele Steckdose Gelb**.
    Mit **Absenden** bestätigen.
 
 ### Weitere Steckdosen
 Einstellungen › Geräte & Dienste › **Kurzzeitwecker** › **Steckdose hinzufügen**.
 Steckdose aus der Liste wählen, Namen eingeben, Absenden. Jede Steckdose
-steht danach als eigener Eintrag auf der Seite der Integration:
-- **Ändern/Umbenennen:** Zahnrad neben der Steckdose
-- **Entfernen:** ⋮ neben der Steckdose › Löschen
+steht danach als eigener Eintrag auf der Seite der Integration und als
+eigenes Gerät:
+- **Ändern/Umbenennen:** Zahnrad neben der Steckdose. Die Entitäts-IDs
+  bleiben dabei gleich. Die Steckdose selbst lässt sich nur tauschen, wenn
+  ihr Wecker gerade nicht läuft.
+- **Entfernen:** ⋮ neben der Steckdose › Löschen. Läuft ihr Wecker, wird die
+  Steckdose ausgeschaltet.
 
 Jeder Name und jede Steckdose kann nur einmal vorkommen. Erlaubt sind
 `switch`, `light`, `fan` und `input_boolean`.
 
-### Anzahl der Wecker ändern
-Seite der Integration › **Konfigurieren** › Anzahl Wecker (1 bis 10).
-Verringern geht nur, wenn kein Wecker mit höherer Nummer läuft.
+### Schnellwahl und Benachrichtigungen
+Seite der Integration › **Konfigurieren**:
 
-## 4. Dashboard-Karte
-Dashboard öffnen › Stift oben rechts › **+ Karte hinzufügen** › ganz unten
-**Manuell** › den Inhalt von `dashboard/kurzzeitwecker_karte.yaml` einfügen ›
-Speichern. Die Karte passt sich jeder Anzahl Wecker an.
-
-Bedienung:
-1. **Steckdose** wählen (nur freie werden angeboten)
-2. **Stunden** und **Minuten** einstellen
-3. **STARTEN**. Ist etwas nicht in Ordnung (keine Dauer, alle Wecker belegt,
-   Steckdose nicht erreichbar), erscheint ein Hinweis und die Zeile „Meldung“.
-4. Die Tabelle **Laufende Wecker** zeigt Steckdose, Start, Ende, „läuft seit“
-   und Restzeit (aktualisiert jede Minute).
-5. Vorzeitig beenden: unten den Wecker wählen › **BEENDEN**.
-
-## 5. Verhalten
-| Ereignis | Reaktion |
+| Feld | Bedeutung |
 |---|---|
-| Start | erster freier Wecker wird belegt, Steckdose geht an |
-| Zeit abgelaufen | Steckdose aus, Wecker frei |
-| Beenden-Knopf / Dienst | wie abgelaufen |
-| Steckdose von Hand ausgeschaltet (10 s aus) | Wecker endet, Steckdose bleibt aus |
-| Steckdose geht beim Start nicht an | Wecker wird nach 10 s wieder frei |
-| HA-Neustart, Wecker läuft noch | läuft weiter (Zustand in `.storage`) |
-| HA-Neustart, Wecker während des Ausfalls abgelaufen | 30 s nach dem Start: Steckdose aus |
-| Steckdose wird gelöscht, während sie läuft | Wecker läuft zu Ende |
+| Schnellwahl-Zeiten | Für jede Zeit bekommt jede Steckdose einen Knopf (Vorgabe 5, 10, 15, 30, 60 min; eigene Werte eintippen, höchstens 8). |
+| Benachrichtigen bei | Start (auch beim Neu stellen) und/oder Ende |
+| Benachrichtigungs-Aktionen | z. B. `notify.whatsapp_message_zu_ralf_senden`, `notify.mobile_app_<handy>`. Die Liste zeigt alle vorhandenen. |
+| Benachrichtigungs-Entitäten | `notify.*`-Entitäten (neue Art, über `notify.send_message`, Titel „Kurzzeitwecker“) |
 
-## 6. Entitäten
-Alle gehören zum Gerät **Kurzzeitwecker** (N = Nummer des Weckers):
+So sehen die Nachrichten aus:
+```
+* 19.12.26 18:00 Kurzzeitwecker: Diele Steckdose Gelb eingeschaltet für 30 min (bis 18:30 Uhr)
+* 19.12.26 18:10 Kurzzeitwecker: Diele Steckdose Gelb neu gestellt auf 1 h (bis 19:10 Uhr)
+* 19.12.26 19:10 Kurzzeitwecker: Diele Steckdose Gelb ausgeschaltet nach 1 h 10 min (abgelaufen)
+```
+Andere Wege (z. B. `ntfy.publish`) gehen über eigene Automationen mit den
+Ereignissen aus Abschnitt 8.
+
+## 4. Entitäten je Steckdose
+Beispiel für „Diele Steckdose Gelb“ (Kennung `diele_steckdose_gelb`, wird
+beim Anlegen aus dem Namen gebildet):
 
 | Entität | Zweck |
 |---|---|
-| `select.kurzzeitwecker_steckdose` | freie Steckdose wählen |
-| `number.kurzzeitwecker_stunden`, `number.kurzzeitwecker_minuten` | Dauer |
-| `button.kurzzeitwecker_starten` | Wecker starten |
-| `select.kurzzeitwecker_laufender_wecker`, `button.kurzzeitwecker_beenden` | Wecker vorzeitig beenden |
-| `sensor.kurzzeitwecker_meldung` | letzte Rückmeldung |
-| `sensor.kurzzeitwecker_uebersicht` | Anzahl laufender Wecker, Details als Attribute |
-| `sensor.kurzzeitwecker_wecker_N` | Name der Steckdose oder „frei“ |
-| `sensor.kurzzeitwecker_wecker_N_start` / `_ende` | Zeitpunkte (Anzeige in Lokalzeit) |
-| `sensor.kurzzeitwecker_wecker_N_laufzeit` / `_restzeit` | „h:mm h“, alle 30 s aktualisiert |
-| `button.kurzzeitwecker_wecker_N_stoppen` | genau diesen Wecker beenden |
+| `sensor.kzw_diele_steckdose_gelb_status` | Bereit / Läuft / Nicht erreichbar |
+| `button.kzw_diele_steckdose_gelb_5_min` … `_60_min` | Schnellwahl: startet sofort. Läuft der Wecker schon, wird er auf die neue Zeit (ab jetzt) umgestellt. |
+| `number.kzw_diele_steckdose_gelb_eigene_dauer` | eigene Dauer in Minuten (1 bis 720), bleibt gespeichert |
+| `button.kzw_diele_steckdose_gelb_start` | startet mit der eigenen Dauer |
+| `button.kzw_diele_steckdose_gelb_stopp` | beendet den Wecker, Steckdose aus |
+| `sensor.kzw_diele_steckdose_gelb_start` / `_ende` | Zeitpunkte (Anzeige in Lokalzeit) |
+| `sensor.kzw_diele_steckdose_gelb_laufzeit` / `_restzeit` | Minuten, Anzeige z. B. „1 h 5 min“, alle 30 s aktualisiert |
 
-Tipp: Eine Entitäten-Zeile mit `format: total` für `sensor.kurzzeitwecker_wecker_N_ende`
-zählt die Restzeit im Dashboard sekundengenau herunter.
+Zentral (Gerät „Kurzzeitwecker“): `sensor.kurzzeitwecker_meldung` (letzte
+Rückmeldung) und `sensor.kurzzeitwecker_uebersicht` (Anzahl laufender Wecker,
+Attribut `laufend`).
 
-## 7. Dienste (für Automationen und Skripte)
+Die Geräteseite jeder Steckdose (Einstellungen › Geräte & Dienste › Geräte)
+zeigt alle ihre Entitäten und ihre Aktivität.
+
+## 5. Dashboard
+Jede Entität lässt sich einzeln überall im Dashboard verwenden, z. B. nur
+die Restzeit als Kachel in der Diele. Zum Start gibt es Vorlagen im Ordner
+`dashboard/`. Einfügen: Dashboard › Stift › **+ Karte hinzufügen** › ganz
+unten **Manuell** › Inhalt einfügen › Speichern.
+
+| Datei | Inhalt |
+|---|---|
+| `steckdose_karte.yaml` | Karte für **eine** Steckdose: Kopf mit Status, fünf Schnellwahl-Knöpfe, eigene Dauer mit Start/Stopp, während des Laufs Start, Ende, Laufzeit, Restzeit. Für weitere Steckdosen kopieren und `kzw_diele_steckdose_gelb` ersetzen. |
+| `uebersicht_karte.yaml` | Tabelle aller laufenden Wecker |
+| `verlauf_karte.yaml` | Verlauf (Aktivität) |
+
+Ohne YAML: Dashboard › Stift › **+ Karte hinzufügen** › Reiter **Nach
+Entität**, nach `kzw_` suchen, gewünschte Entitäten anhaken. HA schlägt
+dann passende Karten vor. Reihenfolge, Namen und Symbole änderst du im
+Karteneditor.
+
+Hinweis zur Aktivitätskarte: Dort die **Entitäten** auswählen, nicht nur
+das Gerät, sonst bleibt sie leer.
+
+## 6. Bedienung
+- **Schnellwahl** tippen: die Steckdose geht sofort an.
+- **Eigene Dauer** eintragen, dann **Start**.
+- **Stopp** beendet vorzeitig.
+- Ein Tipp auf eine Schnellwahl während des Laufs stellt den Wecker neu
+  (z. B. „noch 15 min ab jetzt“).
+- Geht etwas nicht (Steckdose nicht erreichbar, kein Wecker zum Stoppen),
+  erscheint unten ein Hinweis.
+
+## 7. Verhalten
+| Ereignis | Reaktion |
+|---|---|
+| Start | Steckdose geht an, Nachricht „eingeschaltet“ |
+| Zeit abgelaufen | Steckdose aus, Nachricht „ausgeschaltet … (abgelaufen)“ |
+| Stopp-Knopf / Dienst | wie abgelaufen, Grund „gestoppt“ |
+| Steckdose von Hand ausgeschaltet (10 s aus) | Wecker endet, Steckdose bleibt aus |
+| Steckdose geht beim Start nicht an | Wecker endet nach 10 s („ließ sich nicht einschalten“) |
+| HA-Neustart, Wecker läuft noch | läuft weiter (Zustand in `.storage`) |
+| HA-Neustart, Wecker während des Ausfalls abgelaufen | 30 s nach dem Start: Steckdose aus |
+| Steckdose wird gelöscht, während sie läuft | Steckdose aus, Wecker endet |
+
+## 8. Dienste und Ereignisse (für Automationen)
 ```yaml
 action: kurzzeitwecker.starten
 data:
   steckdose: switch.ts011f_steckdose_gelb
   minuten: 45
-response_variable: ergebnis   # optional, enthält {"wecker": <Nummer>}
 ```
 ```yaml
 action: kurzzeitwecker.beenden
 data:
-  wecker: 1
+  steckdose: switch.ts011f_steckdose_gelb
+```
+Ereignisse (Auslöser-Typ „Ereignis“):
+- `kurzzeitwecker_gestartet`: `steckdose`, `name`, `minuten`, `start`, `ende`, `neu_gestellt`
+- `kurzzeitwecker_beendet`: `steckdose`, `name`, `grund`, `start`, `laufzeit_minuten`
+
+Beispiel ntfy:
+```yaml
+triggers:
+  - trigger: event
+    event_type: kurzzeitwecker_beendet
+actions:
+  - action: ntfy.publish
+    target:
+      entity_id: notify.alles
+    data:
+      message: "{{ trigger.event.data.name }} ist aus ({{ trigger.event.data.grund }})"
 ```
 
-## 8. Logs ansehen
+## 9. Logs ansehen
 Der Kurzzeitwecker schreibt ins HA-Log unter `custom_components.kurzzeitwecker`:
 - **ERROR:** Steckdose nicht erreichbar, Schalten fehlgeschlagen
-- **WARNING:** abgelehnter Start, Aufräumen nach Neustart
-- **INFO:** Laden der Integration (mit Version), Start und Ende jedes Weckers
-- **DEBUG:** Ablauf von Zeitgebern, Prüfungen nach dem Start
+- **ERROR:** außerdem: Benachrichtigung fehlgeschlagen
+- **WARNING:** abgelehnter Start, Aufräumen nach Neustart, Benachrichtigungs-Aktion fehlt
+- **INFO:** Laden der Integration (mit Version), Start, Neu stellen und Ende jedes Weckers, Umstieg von 2.x
+- **DEBUG:** Ablauf von Zeitgebern, Prüfungen nach dem Start, gesendete Benachrichtigungen
 
 Ansehen: **Einstellungen › System › Protokolle** (nach „kurzzeitwecker“ filtern).
 Stufe einstellen, entweder dauerhaft in `configuration.yaml`:
@@ -172,18 +224,18 @@ oder vorübergehend: Seite der Integration › ⋮ › **Debug-Protokollierung a
 `update.sh` protokolliert zusätzlich unter dem Kennzeichen `kurzzeitwecker-update`
 (im Terminal sichtbar).
 
-## 9. Entfernen
+## 10. Entfernen
 Seite der Integration › ⋮ › **Löschen**, dann den Ordner
 `/config/custom_components/kurzzeitwecker` löschen (bzw. im Marketplace deinstallieren) und
 HA neu starten.
 
 <!-- ha-marketplace:exclude-start -->
-## 10. Für Entwickler
+## 11. Für Entwickler
 - Aufbau: `custom_components/kurzzeitwecker/` (Integration), `hacs.json`
-  (Metadaten für den Marketplace), `brand/` (Symbol), `translations/de.json`
+  (Metadaten für den Marketplace), `brand/` (Symbol), `dashboard/` (Beispielkarten), `translations/de.json`
   und `en.json` (vollständig), `.github/workflows/validate.yml` (hassfest und
   Marketplace-Prüfung bei jedem Push).
-- Version: `version` in `manifest.json` = `VERSION` in `const.py`, Release-Tag `v<version>`.
+- Version: `version` in `manifest.json` = `VERSION` in `const.py` = Release-Tag (ohne „v“, z. B. `3.0.0`).
 <!-- ha-marketplace:exclude-end -->
 
 ## Lizenz
