@@ -126,6 +126,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: KurzzeitweckerConfigEn
                 CONF_MELDEN_BEI: list(DEFAULT_MELDEN_BEI),
                 CONF_NOTIFY_AKTIONEN: [],
                 CONF_NOTIFY_ENTITAETEN: [],
+                # ntfy-Felder fehlen bewusst: der Manager nimmt dann die Vorgaben
             },
             version=CONFIG_VERSION,
         )
@@ -159,7 +160,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KurzzeitweckerConfigEntr
         len(manager.steckdosen),
         {s.entity_id: s.name for s in manager.steckdosen.values()},
         manager.schnellwahl,
-        [*manager.notify_aktionen, *manager.notify_entitaeten] or "aus",
+        [*manager.notify_aktionen, *manager.notify_entitaeten, *manager.ntfy_entitaeten] or "aus",
     )
     return True
 

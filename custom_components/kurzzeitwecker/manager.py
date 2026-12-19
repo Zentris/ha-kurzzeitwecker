@@ -58,10 +58,17 @@ from .const import (
     CONF_NAME,
     CONF_NOTIFY_AKTIONEN,
     CONF_NOTIFY_ENTITAETEN,
+    CONF_NTFY_ENTITAETEN,
+    CONF_NTFY_PRIORITAET,
+    CONF_NTFY_TAGS_ENDE,
+    CONF_NTFY_TAGS_START,
     CONF_SCHNELLWAHL,
     CONF_STECKDOSE,
     DEFAULT_EIGENE_DAUER,
     DEFAULT_MELDEN_BEI,
+    DEFAULT_NTFY_PRIORITAET,
+    DEFAULT_NTFY_TAGS_ENDE,
+    DEFAULT_NTFY_TAGS_START,
     DEFAULT_SCHNELLWAHL,
     DOMAIN,
     EVENT_BEENDET,
@@ -152,6 +159,13 @@ class KurzzeitweckerManager:
         self.melden_bei: list[str] = list(opt.get(CONF_MELDEN_BEI, DEFAULT_MELDEN_BEI))
         self.notify_aktionen: list[str] = list(opt.get(CONF_NOTIFY_AKTIONEN, []))
         self.notify_entitaeten: list[str] = list(opt.get(CONF_NOTIFY_ENTITAETEN, []))
+        # ntfy: eigene Empfänger, weil nur ntfy.publish Tags und Priorität kennt
+        self.ntfy_entitaeten: list[str] = list(opt.get(CONF_NTFY_ENTITAETEN, []))
+        self.ntfy_tags: dict[str, list[str]] = {
+            MELDEN_START: list(opt.get(CONF_NTFY_TAGS_START, DEFAULT_NTFY_TAGS_START)),
+            MELDEN_ENDE: list(opt.get(CONF_NTFY_TAGS_ENDE, DEFAULT_NTFY_TAGS_ENDE)),
+        }
+        self.ntfy_prioritaet: int = int(opt.get(CONF_NTFY_PRIORITAET, DEFAULT_NTFY_PRIORITAET))
         # Steckdosen aus den Unterpunkten
         self.steckdosen: dict[str, Steckdose] = {
             sub.subentry_id: Steckdose(
@@ -375,7 +389,7 @@ class KurzzeitweckerManager:
             },
         )
         if MELDEN_START in self.melden_bei:
-            self._melden(text)
+            self._melden(text, MELDEN_START)
 
         if not neu_gestellt or (zustand is not None and zustand.state == STATE_OFF):
             try:
@@ -434,7 +448,9 @@ class KurzzeitweckerManager:
             },
         )
         if MELDEN_ENDE in self.melden_bei:
-            self._melden(f"{w.name} ausgeschaltet nach {dauer_lesbar(laufzeit_min)} ({grund})")
+            self._melden(
+                f"{w.name} ausgeschaltet nach {dauer_lesbar(laufzeit_min)} ({grund})", MELDEN_ENDE
+            )
         if ausschalten:
             try:
                 await self.hass.services.async_call(
@@ -459,14 +475,17 @@ class KurzzeitweckerManager:
 
     # ======================================================== Benachrichtigung
     @callback
-    def _melden(self, text: str) -> None:
-        """Benachrichtigung im Hintergrund senden (Fehler blockieren nichts)."""
-        if not self.notify_aktionen and not self.notify_entitaeten:
+    def _melden(self, text: str, art: str) -> None:
+        """Benachrichtigung im Hintergrund senden (Fehler blockieren nichts).
+
+        art: MELDEN_START oder MELDEN_ENDE (wählt die ntfy-Tags).
+        """
+        if not (self.notify_aktionen or self.notify_entitaeten or self.ntfy_entitaeten):
             return
         zeile = f"* {dt_util.now().strftime('%d.%m.%y %H:%M')} Kurzzeitwecker: {text}"
-        self.hass.async_create_task(self._senden(zeile), f"{DOMAIN}_melden")
+        self.hass.async_create_task(self._senden(zeile, art), f"{DOMAIN}_melden")
 
-    async def _senden(self, zeile: str) -> None:
+    async def _senden(self, zeile: str, art: str) -> None:
         # 1) Benachrichtigungs-Aktionen, z. B. notify.whatsapp_message_zu_ralf_senden
         for aktion in self.notify_aktionen:
             domain, _, dienst = aktion.partition(".")
@@ -492,6 +511,24 @@ class KurzzeitweckerManager:
                 _LOGGER.error(
                     "Benachrichtigung an %s fehlgeschlagen: %s", self.notify_entitaeten, err
                 )
+        # 3) ntfy-Themen mit Tags und Priorität (ntfy.publish)
+        if self.ntfy_entitaeten:
+            daten: dict[str, Any] = {
+                ATTR_ENTITY_ID: self.ntfy_entitaeten,
+                "title": NOTIFY_TITEL,
+                "message": zeile,
+                "priority": self.ntfy_prioritaet,
+            }
+            if tags := self.ntfy_tags.get(art):
+                daten["tags"] = tags
+            if not self.hass.services.has_service("ntfy", "publish"):
+                _LOGGER.warning("Benachrichtigung: die ntfy-Integration ist nicht geladen")
+                return
+            try:
+                await self.hass.services.async_call("ntfy", "publish", daten, blocking=True)
+                _LOGGER.debug("ntfy an %s gesendet (Tags %s): %s", self.ntfy_entitaeten, daten.get("tags"), zeile)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.error("ntfy an %s fehlgeschlagen: %s", self.ntfy_entitaeten, err)
 
     # ============================================================ Zeitgeber
     @callback

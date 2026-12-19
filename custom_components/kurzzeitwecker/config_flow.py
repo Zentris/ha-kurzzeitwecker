@@ -39,10 +39,17 @@ from .const import (
     CONF_NAME,
     CONF_NOTIFY_AKTIONEN,
     CONF_NOTIFY_ENTITAETEN,
+    CONF_NTFY_ENTITAETEN,
+    CONF_NTFY_PRIORITAET,
+    CONF_NTFY_TAGS_ENDE,
+    CONF_NTFY_TAGS_START,
     CONF_SCHNELLWAHL,
     CONF_STECKDOSE,
     CONFIG_VERSION,
     DEFAULT_MELDEN_BEI,
+    DEFAULT_NTFY_PRIORITAET,
+    DEFAULT_NTFY_TAGS_ENDE,
+    DEFAULT_NTFY_TAGS_START,
     DEFAULT_SCHNELLWAHL,
     DEFAULT_STECKDOSE,
     DEFAULT_STECKDOSE_NAME,
@@ -61,6 +68,14 @@ STECKDOSEN_SELECTOR = EntitySelector(EntitySelectorConfig(domain=ERLAUBTE_DOMAEN
 
 # Vorschläge für die Schnellwahl; eigene Werte (Minuten) sind erlaubt
 SCHNELLWAHL_VORSCHLAEGE = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240]
+
+# Vorschläge für ntfy-Tags (Emoji-Kurznamen, siehe docs.ntfy.sh/emojis);
+# eigene Tags (auch freie Wörter) sind erlaubt
+NTFY_TAG_VORSCHLAEGE = [
+    "electric_plug", "hourglass_flowing_sand", "alarm_clock", "timer_clock",
+    "arrow_forward", "white_check_mark", "stop_sign", "warning", "bell",
+    "coffee", "house", "zzz",
+]
 
 # Benachrichtigungs-Aktionen, die keine "echten" Empfänger sind
 NOTIFY_AUSGENOMMEN = {"send_message", "persistent_notification", "notify"}
@@ -132,6 +147,10 @@ class KurzzeitweckerConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_MELDEN_BEI: list(DEFAULT_MELDEN_BEI),
                         CONF_NOTIFY_AKTIONEN: [],
                         CONF_NOTIFY_ENTITAETEN: [],
+                        CONF_NTFY_ENTITAETEN: [],
+                        CONF_NTFY_TAGS_START: list(DEFAULT_NTFY_TAGS_START),
+                        CONF_NTFY_TAGS_ENDE: list(DEFAULT_NTFY_TAGS_ENDE),
+                        CONF_NTFY_PRIORITAET: DEFAULT_NTFY_PRIORITAET,
                     },
                     subentries=subentries,
                 )
@@ -177,6 +196,13 @@ class KurzzeitweckerOptionsFlow(OptionsFlow):
                 fehler[CONF_SCHNELLWAHL] = "schnellwahl_ungueltig"
             elif len(minuten) > MAX_SCHNELLWAHL:
                 fehler[CONF_SCHNELLWAHL] = "schnellwahl_zu_viele"
+            # ntfy-Tags: Leerzeichen am Rand weg, keine Kommas (ntfy trennt damit)
+            tags: dict[str, list[str]] = {}
+            for feld in (CONF_NTFY_TAGS_START, CONF_NTFY_TAGS_ENDE):
+                liste = [str(t).strip() for t in user_input.get(feld, []) if str(t).strip()]
+                if any("," in t for t in liste):
+                    fehler[feld] = "tag_komma"
+                tags[feld] = list(dict.fromkeys(liste))   # doppelte entfernen, Reihenfolge bleibt
             if not fehler:
                 return self.async_create_entry(
                     data={
@@ -184,10 +210,17 @@ class KurzzeitweckerOptionsFlow(OptionsFlow):
                         CONF_MELDEN_BEI: list(user_input.get(CONF_MELDEN_BEI, [])),
                         CONF_NOTIFY_AKTIONEN: list(user_input.get(CONF_NOTIFY_AKTIONEN, [])),
                         CONF_NOTIFY_ENTITAETEN: list(user_input.get(CONF_NOTIFY_ENTITAETEN, [])),
+                        CONF_NTFY_ENTITAETEN: list(user_input.get(CONF_NTFY_ENTITAETEN, [])),
+                        **tags,
+                        CONF_NTFY_PRIORITAET: str(
+                            user_input.get(CONF_NTFY_PRIORITAET, DEFAULT_NTFY_PRIORITAET)
+                        ),
                     }
                 )
 
         opt = user_input or self.config_entry.options
+        tags_start = list(opt.get(CONF_NTFY_TAGS_START, DEFAULT_NTFY_TAGS_START))
+        tags_ende = list(opt.get(CONF_NTFY_TAGS_ENDE, DEFAULT_NTFY_TAGS_ENDE))
         # Alle vorhandenen Benachrichtigungs-Aktionen (z. B. WhatsApp, Handy-App)
         aktionen = sorted(
             f"notify.{dienst}"
@@ -230,9 +263,45 @@ class KurzzeitweckerOptionsFlow(OptionsFlow):
                 probatio.Optional(
                     CONF_NOTIFY_ENTITAETEN, default=list(opt.get(CONF_NOTIFY_ENTITAETEN, []))
                 ): EntitySelector(EntitySelectorConfig(domain="notify", multiple=True)),
+                # ---- ntfy: Themen, Tags und Priorität
+                probatio.Optional(
+                    CONF_NTFY_ENTITAETEN, default=list(opt.get(CONF_NTFY_ENTITAETEN, []))
+                ): EntitySelector(
+                    EntitySelectorConfig(domain="notify", integration="ntfy", multiple=True)
+                ),
+                probatio.Optional(
+                    CONF_NTFY_TAGS_START, default=tags_start
+                ): self._tag_selector(tags_start),
+                probatio.Optional(
+                    CONF_NTFY_TAGS_ENDE, default=tags_ende
+                ): self._tag_selector(tags_ende),
+                probatio.Optional(
+                    CONF_NTFY_PRIORITAET,
+                    default=str(opt.get(CONF_NTFY_PRIORITAET, DEFAULT_NTFY_PRIORITAET)),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=["5", "4", "3", "2", "1"],
+                        mode=SelectSelectorMode.DROPDOWN,
+                        translation_key=CONF_NTFY_PRIORITAET,
+                        sort=False,
+                    )
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=fehler)
+
+    @staticmethod
+    def _tag_selector(gewaehlt: list[str]) -> SelectSelector:
+        """Mehrfachauswahl mit Vorschlägen; eigene Tags eintippen und Enter."""
+        return SelectSelector(
+            SelectSelectorConfig(
+                options=list(dict.fromkeys([*gewaehlt, *NTFY_TAG_VORSCHLAEGE])),
+                multiple=True,
+                custom_value=True,
+                mode=SelectSelectorMode.DROPDOWN,
+                sort=False,
+            )
+        )
 
 
 class SteckdoseSubentryFlow(ConfigSubentryFlow):

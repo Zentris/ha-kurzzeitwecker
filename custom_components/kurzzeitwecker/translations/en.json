@@ -27,24 +27,33 @@
     "step": {
       "init": {
         "title": "Configure Kurzzeitwecker",
-        "description": "Quick-start times apply to all outlets. Notifications go to all selected recipients.",
+        "description": "Quick-start times apply to all outlets. Notifications go to all selected recipients. ntfy topics additionally get tags and priority.",
         "data": {
           "schnellwahl": "Quick-start times (minutes)",
           "melden_bei": "Notify on",
           "notify_aktionen": "Notification actions",
-          "notify_entitaeten": "Notification entities"
+          "notify_entitaeten": "Notification entities",
+          "ntfy_entitaeten": "ntfy topics",
+          "ntfy_tags_start": "ntfy tags on start",
+          "ntfy_tags_ende": "ntfy tags on end",
+          "ntfy_prioritaet": "ntfy priority"
         },
         "data_description": {
           "schnellwahl": "Every outlet gets a button per time that starts immediately. Type your own values and confirm with Enter (1 to 720, at most 8).",
           "melden_bei": "When a message is sent.",
           "notify_aktionen": "For example notify.whatsapp_message_to_x or notify.mobile_app_phone. The text is sent in the “message” field.",
-          "notify_entitaeten": "notify entities (new style). Messaged via notify.send_message with the title “Kurzzeitwecker”."
+          "notify_entitaeten": "notify entities (new style). Messaged via notify.send_message with the title “Kurzzeitwecker”.",
+          "ntfy_entitaeten": "notify entities of the ntfy integration (e.g. notify.alles). They get the message with tags and priority via ntfy.publish. Do not also select them as notification entities above, or the message arrives twice.",
+          "ntfy_tags_start": "Shown in the ntfy app. Emoji short codes become icons (electric_plug = 🔌, hourglass_flowing_sand = ⏳), other words appear as text tags. Type your own tags and confirm with Enter.",
+          "ntfy_tags_ende": "As above, for the end (white_check_mark = ✅).",
+          "ntfy_prioritaet": "How intrusive the message is in the ntfy app."
         }
       }
     },
     "error": {
       "schnellwahl_ungueltig": "Only whole minutes from 1 to 720.",
-      "schnellwahl_zu_viele": "At most 8 quick-start times."
+      "schnellwahl_zu_viele": "At most 8 quick-start times.",
+      "tag_komma": "A tag must not contain a comma."
     }
   },
   "selector": {
@@ -52,6 +61,15 @@
       "options": {
         "start": "Start (and change)",
         "ende": "End"
+      }
+    },
+    "ntfy_prioritaet": {
+      "options": {
+        "5": "5 – max",
+        "4": "4 – high",
+        "3": "3 – default",
+        "2": "2 – low",
+        "1": "1 – min"
       }
     }
   },

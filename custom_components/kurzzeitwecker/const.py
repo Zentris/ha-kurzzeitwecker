@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "kurzzeitwecker"
-VERSION: Final = "3.0.0"
+VERSION: Final = "3.1.0"
 
 # Plattformen, für die Entitäten angelegt werden
 PLATFORMS: Final = ["button", "number", "sensor"]
@@ -28,6 +28,10 @@ CONF_SCHNELLWAHL: Final = "schnellwahl"             # Minuten der Schnellwahl-Kn
 CONF_MELDEN_BEI: Final = "melden_bei"               # ["start", "ende"]
 CONF_NOTIFY_AKTIONEN: Final = "notify_aktionen"     # z. B. notify.whatsapp_…
 CONF_NOTIFY_ENTITAETEN: Final = "notify_entitaeten"  # notify.*-Entitäten
+CONF_NTFY_ENTITAETEN: Final = "ntfy_entitaeten"      # ntfy-Themen (notify.* der ntfy-Integration)
+CONF_NTFY_TAGS_START: Final = "ntfy_tags_start"      # ntfy-Tags beim Start / Neu stellen
+CONF_NTFY_TAGS_ENDE: Final = "ntfy_tags_ende"        # ntfy-Tags beim Ende
+CONF_NTFY_PRIORITAET: Final = "ntfy_prioritaet"      # ntfy-Priorität 1 (min) … 5 (max)
 
 MELDEN_START: Final = "start"
 MELDEN_ENDE: Final = "ende"
@@ -35,6 +39,11 @@ MELDEN_ENDE: Final = "ende"
 DEFAULT_SCHNELLWAHL: Final = [5, 10, 15, 30, 60]
 DEFAULT_MELDEN_BEI: Final = [MELDEN_START, MELDEN_ENDE]
 MAX_SCHNELLWAHL: Final = 8           # höchstens so viele Schnellwahl-Knöpfe
+
+# ntfy: Tags sind Emoji-Kurznamen (z. B. "electric_plug" -> 🔌) oder freie Wörter
+DEFAULT_NTFY_TAGS_START: Final = ["electric_plug", "hourglass_flowing_sand"]
+DEFAULT_NTFY_TAGS_ENDE: Final = ["white_check_mark"]
+DEFAULT_NTFY_PRIORITAET: Final = "3"  # 3 = normal
 
 # Erste Steckdose, die bei der Einrichtung vorgeschlagen wird
 DEFAULT_STECKDOSE: Final = "switch.ts011f_steckdose_gelb"

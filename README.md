@@ -1,6 +1,6 @@
 # Kurzzeitwecker für Steckdosen (Home-Assistant-Integration)
 
-Version: 3.0.0 · Voraussetzung: Home Assistant 2026.12 oder neuer
+Version: 3.1.0 · Voraussetzung: Home Assistant 2026.12 oder neuer
 (getestet mit Core 2026.12.2 und Frontend 20261125.5)
 
 Schaltet eine Steckdose für eine einstellbare Zeit (1 Minute bis 12 Stunden)
@@ -54,7 +54,7 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 1. Im Ordner `/config` den Ordner `custom_components` anlegen (falls es ihn
    noch nicht gibt), darin den Ordner `kurzzeitwecker`.
 2. Bei einem Update den alten Inhalt dieses Ordners vorher löschen. Dann den
-   **Inhalt** von `kurzzeitwecker-3.0.0.zip` in
+   **Inhalt** von `kurzzeitwecker-3.1.0.zip` in
    `/config/custom_components/kurzzeitwecker/` kopieren. Danach muss es
    die Datei `/config/custom_components/kurzzeitwecker/manifest.json` geben.
 3. **Einstellungen › System › Neu starten**
@@ -62,9 +62,9 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 Mit dem Add-on „Terminal & SSH“ geht das auch per Befehl (ZIP vorher nach
 `/config/www` oder `/share` hochladen):
 ```bash
-mkdir -p ~/pakete && unzip kurzzeitwecker-3.0.0.zip -d ~/pakete/kurzzeitwecker-3.0.0
-~/pakete/kurzzeitwecker-3.0.0/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
-~/pakete/kurzzeitwecker-3.0.0/update.sh -d /config/custom_components/kurzzeitwecker
+mkdir -p ~/pakete && unzip kurzzeitwecker-3.1.0.zip -d ~/pakete/kurzzeitwecker-3.1.0
+~/pakete/kurzzeitwecker-3.1.0/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
+~/pakete/kurzzeitwecker-3.1.0/update.sh -d /config/custom_components/kurzzeitwecker
 ha core restart
 ```
 Spätere Updates: `cd /config/custom_components/kurzzeitwecker && ./update.sh -z <neues-zip>`,
@@ -103,6 +103,9 @@ Seite der Integration › **Konfigurieren**:
 | Benachrichtigen bei | Start (auch beim Neu stellen) und/oder Ende |
 | Benachrichtigungs-Aktionen | z. B. `notify.whatsapp_message_zu_ralf_senden`, `notify.mobile_app_<handy>`. Die Liste zeigt alle vorhandenen. |
 | Benachrichtigungs-Entitäten | `notify.*`-Entitäten (neue Art, über `notify.send_message`, Titel „Kurzzeitwecker“) |
+| ntfy-Themen | notify-Entitäten der ntfy-Integration, z. B. `notify.alles`. Sie bekommen die Nachricht über `ntfy.publish` mit Tags und Priorität. Nicht zusätzlich als Benachrichtigungs-Entität wählen, sonst kommt sie doppelt. |
+| ntfy-Tags bei Start / bei Ende | Tags für die ntfy-App. Emoji-Kurznamen werden zu Symbolen (`electric_plug` 🔌, `hourglass_flowing_sand` ⏳, `white_check_mark` ✅), andere Wörter erscheinen als Text-Tag. Eigene eintippen und mit Enter übernehmen. Vorgabe: Start 🔌 ⏳, Ende ✅. |
+| ntfy-Priorität | 1 (minimal) bis 5 (maximal), Vorgabe 3 |
 
 So sehen die Nachrichten aus:
 ```
@@ -110,8 +113,8 @@ So sehen die Nachrichten aus:
 * 19.12.26 18:10 Kurzzeitwecker: Diele Steckdose Gelb neu gestellt auf 1 h (bis 19:10 Uhr)
 * 19.12.26 19:10 Kurzzeitwecker: Diele Steckdose Gelb ausgeschaltet nach 1 h 10 min (abgelaufen)
 ```
-Andere Wege (z. B. `ntfy.publish`) gehen über eigene Automationen mit den
-Ereignissen aus Abschnitt 8.
+Weitere Wege gehen über eigene Automationen mit den Ereignissen aus
+Abschnitt 8.
 
 ## 4. Entitäten je Steckdose
 Beispiel für „Diele Steckdose Gelb“ (Kennung `diele_steckdose_gelb`, wird
@@ -191,7 +194,7 @@ Ereignisse (Auslöser-Typ „Ereignis“):
 - `kurzzeitwecker_gestartet`: `steckdose`, `name`, `minuten`, `start`, `ende`, `neu_gestellt`
 - `kurzzeitwecker_beendet`: `steckdose`, `name`, `grund`, `start`, `laufzeit_minuten`
 
-Beispiel ntfy:
+Beispiel für eine eigene ntfy-Nachricht (nur nötig, wenn die eingebaute nicht reicht):
 ```yaml
 triggers:
   - trigger: event

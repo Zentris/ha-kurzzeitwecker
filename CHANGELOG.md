@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.0 – 19.12.2026
+### Hinzugefügt
+- ntfy-Benachrichtigung mit **Tags** und Priorität: unter „Konfigurieren“
+  ntfy-Themen wählen (z. B. `notify.alles`), Tags getrennt für Start und Ende
+  (Vorgabe 🔌 ⏳ bzw. ✅, eigene Tags möglich) und Priorität 1 bis 5.
+
 ## 3.0.0 – 19.12.2026
 Große Änderung: Bitte vor dem Update Abschnitt 1 der README lesen (alte Karte ersetzen).
 ### Geändert
