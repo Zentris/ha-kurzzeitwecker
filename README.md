@@ -53,7 +53,8 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 **File editor** oder **Samba share**.
 1. Im Ordner `/config` den Ordner `custom_components` anlegen (falls es ihn
    noch nicht gibt), darin den Ordner `kurzzeitwecker`.
-2. Den **Inhalt** von `kurzzeitwecker-3.0.0.zip` in
+2. Bei einem Update den alten Inhalt dieses Ordners vorher löschen. Dann den
+   **Inhalt** von `kurzzeitwecker-3.0.0.zip` in
    `/config/custom_components/kurzzeitwecker/` kopieren. Danach muss es
    die Datei `/config/custom_components/kurzzeitwecker/manifest.json` geben.
 3. **Einstellungen › System › Neu starten**
