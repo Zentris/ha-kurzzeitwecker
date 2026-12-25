@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.1 – 25.12.2026
+### Behoben
+- Warnung im HA-Protokoll „calls `device_registry.async_get_or_create` with a
+  deprecated `via_device` parameter“ (wäre ab HA 2027.8 ein Fehler). Die Geräte
+  der Steckdosen verweisen jetzt über die Geräte-ID auf „Kurzzeitwecker“.
+  Keine Änderung an Bedienung oder Entitäten.
+
+## 3.2.0 – 20.12.2026
+### Hinzugefügt
+- Ordner `docs/` mit Bildern einer Beispiel-Installation (`docs/example.md`).
+
 ## 3.1.0 – 19.12.2026
 ### Hinzugefügt
 - ntfy-Benachrichtigung mit **Tags** und Priorität: unter „Konfigurieren“

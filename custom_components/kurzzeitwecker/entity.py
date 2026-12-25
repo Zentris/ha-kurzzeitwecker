@@ -17,6 +17,18 @@ from .const import DOMAIN, ENTITY_PRAEFIX, VERSION
 from .manager import KurzzeitweckerManager, Steckdose
 
 
+def haupt_geraet_info(entry: ConfigEntry) -> DeviceInfo:
+    """Gerät "Kurzzeitwecker" (eines je Integration)."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name="Kurzzeitwecker",
+        manufacturer="Eigenbau",
+        model="Kurzzeitwecker für Steckdosen",
+        sw_version=VERSION,
+        entry_type=DeviceEntryType.SERVICE,
+    )
+
+
 class _Basis(Entity):
     """Neu zeichnen, sobald sich im Manager etwas ändert."""
 
@@ -45,14 +57,7 @@ class KurzzeitweckerEntity(_Basis):
         self._attr_name = name
         # Feste, vorhersagbare Entitäts-ID (für Dashboard-Karten und Doku)
         self.entity_id = f"{domain}.{DOMAIN}_{schluessel}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="Kurzzeitwecker",
-            manufacturer="Eigenbau",
-            model="Kurzzeitwecker für Steckdosen",
-            sw_version=VERSION,
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = haupt_geraet_info(entry)
 
 
 class SteckdosenEntity(_Basis):
@@ -85,7 +90,9 @@ class SteckdosenEntity(_Basis):
             model=f"Kurzzeitwecker für {steckdose.entity_id}",
             sw_version=VERSION,
             entry_type=DeviceEntryType.SERVICE,
-            via_device=(DOMAIN, entry.entry_id),
+            # Verweis auf das Gerät "Kurzzeitwecker" über dessen Geräte-ID
+            # (via_device mit Kennung ist ab HA 2026.12 veraltet, Ende 2027.8)
+            via_device_id=manager.haupt_geraet_id,
         )
 
     @property

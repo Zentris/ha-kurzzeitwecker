@@ -1,6 +1,6 @@
 # Kurzzeitwecker für Steckdosen (Home-Assistant-Integration)
 
-Version: 3.1.0 · Voraussetzung: Home Assistant 2026.12 oder neuer
+Version: 3.2.1 · Voraussetzung: Home Assistant 2026.12 oder neuer
 (getestet mit Core 2026.12.2 und Frontend 20261125.5)
 
 Schaltet eine Steckdose für eine einstellbare Zeit (1 Minute bis 12 Stunden)
@@ -54,7 +54,7 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 1. Im Ordner `/config` den Ordner `custom_components` anlegen (falls es ihn
    noch nicht gibt), darin den Ordner `kurzzeitwecker`.
 2. Bei einem Update den alten Inhalt dieses Ordners vorher löschen. Dann den
-   **Inhalt** von `kurzzeitwecker-3.1.0.zip` in
+   **Inhalt** von `kurzzeitwecker-3.2.1.zip` in
    `/config/custom_components/kurzzeitwecker/` kopieren. Danach muss es
    die Datei `/config/custom_components/kurzzeitwecker/manifest.json` geben.
 3. **Einstellungen › System › Neu starten**
@@ -62,9 +62,9 @@ Du brauchst Zugriff auf den Ordner `/config`, z. B. mit der App (Add-on)
 Mit dem Add-on „Terminal & SSH“ geht das auch per Befehl (ZIP vorher nach
 `/config/www` oder `/share` hochladen):
 ```bash
-mkdir -p ~/pakete && unzip kurzzeitwecker-3.1.0.zip -d ~/pakete/kurzzeitwecker-3.1.0
-~/pakete/kurzzeitwecker-3.1.0/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
-~/pakete/kurzzeitwecker-3.1.0/update.sh -d /config/custom_components/kurzzeitwecker
+mkdir -p ~/pakete && unzip kurzzeitwecker-3.2.1.zip -d ~/pakete/kurzzeitwecker-3.2.1
+~/pakete/kurzzeitwecker-3.2.1/update.sh -d /config/custom_components/kurzzeitwecker --dry-run
+~/pakete/kurzzeitwecker-3.2.1/update.sh -d /config/custom_components/kurzzeitwecker
 ha core restart
 ```
 Spätere Updates: `cd /config/custom_components/kurzzeitwecker && ./update.sh -z <neues-zip>`,

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "kurzzeitwecker"
-VERSION: Final = "3.1.0"
+VERSION: Final = "3.2.1"
 
 # Plattformen, für die Entitäten angelegt werden
 PLATFORMS: Final = ["button", "number", "sensor"]

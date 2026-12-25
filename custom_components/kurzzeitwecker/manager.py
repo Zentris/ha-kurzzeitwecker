@@ -179,6 +179,8 @@ class KurzzeitweckerManager:
         self.wecker: dict[str, Wecker] = {}
         self.eigene_dauer: dict[str, int] = {}
         self.meldung: str = "Bereit."
+        # Geräte-ID von "Kurzzeitwecker"; wird in async_setup_entry gesetzt
+        self.haupt_geraet_id: str | None = None
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )

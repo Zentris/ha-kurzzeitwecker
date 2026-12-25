@@ -16,7 +16,11 @@ import probatio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
@@ -43,6 +47,7 @@ from .const import (
     VERSION,
 )
 from .kennung import neue_kennung
+from .entity import haupt_geraet_info
 from .manager import KurzzeitweckerManager
 
 _LOGGER = logging.getLogger(__package__)
@@ -138,6 +143,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: KurzzeitweckerConfigEntr
     manager = KurzzeitweckerManager(hass, entry)
     await manager.async_laden()
     entry.runtime_data = manager
+
+    # Zentrales Gerät "Kurzzeitwecker" vorab anlegen: Die Geräte der Steckdosen
+    # verweisen über via_device_id (seit HA 2026.12, ersetzt via_device) darauf,
+    # und die Plattformen werden in beliebiger Reihenfolge geladen.
+    haupt = dr.async_get(hass).async_get_or_create_from_info(
+        config_entry_id=entry.entry_id, device_info=haupt_geraet_info(entry)
+    )
+    manager.haupt_geraet_id = haupt.id
 
     # Entitäten entfernen, die es nicht mehr gibt (Version 2.x, abgewählte
     # Schnellwahl-Zeiten), sonst blieben sie als "nicht verfügbar" stehen.
